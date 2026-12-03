@@ -1,0 +1,166 @@
+"""FastAPI application."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+from collections import OrderedDict
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Any
+from urllib.parse import parse_qs
+
+from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi.staticfiles import StaticFiles
+
+from ..controller import Controller
+from ..lcu import LcuError
+from .auth import COOKIE_MAX_AGE, COOKIE_NAME, login_page, same_origin, token_valid
+from .hub import Hub
+
+log = logging.getLogger(__name__)
+
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+ASSET_PREFIX = "/lol-game-data/assets/"
+ASSET_CACHE_SIZE = 600
+# Paths reachable without the token (login itself)
+PUBLIC_PATHS = {"/login"}
+
+
+def create_app(controller: Controller, start_controller: bool = True) -> FastAPI:
+    config = controller.config
+    token = config.server.token
+    hub = Hub(controller)
+    asset_cache: OrderedDict[str, tuple[bytes, str]] = OrderedDict()
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        task = asyncio.create_task(controller.run()) if start_controller else None
+        yield
+        if task:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+    app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app.state.hub = hub
+
+    def set_auth_cookie(response: Response) -> None:
+        response.set_cookie(COOKIE_NAME, token, max_age=COOKIE_MAX_AGE, httponly=True, samesite="lax")
+
+    @app.middleware("http")
+    async def auth_middleware(request: Request, call_next):
+        path = request.url.path
+        if path in PUBLIC_PATHS:
+            return await call_next(request)
+
+        query_token = request.query_params.get("token")
+        if query_token is not None:
+            if not token_valid(query_token, token):
+                return HTMLResponse(login_page("Ungültiger Token."), status_code=401)
+            # Remove the token from the address bar and remember it as a cookie
+            response = RedirectResponse(path, status_code=303)
+            set_auth_cookie(response)
+            return response
+
+        if token_valid(request.cookies.get(COOKIE_NAME), token):
+            return await call_next(request)
+        if path.startswith("/api/"):
+            return JSONResponse({"error": "Nicht angemeldet."}, status_code=401)
+        return HTMLResponse(login_page(), status_code=401)
+
+    @app.post("/login")
+    async def login(request: Request):
+        form = parse_qs((await request.body()).decode("utf-8", "replace"))
+        if not token_valid((form.get("token") or [""])[0].strip(), token):
+            return HTMLResponse(login_page("Ungültiger Token."), status_code=401)
+        response = RedirectResponse("/", status_code=303)
+        set_auth_cookie(response)
+        return response
+
+    @app.get("/")
+    async def index():
+        return FileResponse(STATIC_DIR / "index.html", headers={"Cache-Control": "no-cache"})
+
+    @app.get("/sw.js")
+    async def service_worker():
+        # served from the root so its scope covers the whole app
+        return FileResponse(STATIC_DIR / "sw.js", media_type="text/javascript", headers={"Cache-Control": "no-cache"})
+
+    @app.get("/manifest.webmanifest")
+    async def manifest():
+        # Installed PWAs (iOS) may not share cookies with the browser, so the start URL carries the token.
+        # This response is only served to already authorized clients.
+        data = {
+            "name": "LoLQPop",
+            "short_name": "LoLQPop",
+            "description": "League of Legends vom Handy steuern",
+            "start_url": f"/?token={token}",
+            "scope": "/",
+            "display": "standalone",
+            "orientation": "portrait",
+            "background_color": "#0b0f17",
+            "theme_color": "#0b0f17",
+            "icons": [
+                {"src": "/static/icons/icon-192.png", "sizes": "192x192", "type": "image/png"},
+                {"src": "/static/icons/icon-512.png", "sizes": "512x512", "type": "image/png"},
+                {"src": "/static/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"},
+            ],
+        }
+        return Response(json.dumps(data), media_type="application/manifest+json", headers={"Cache-Control": "no-cache"})
+
+    @app.get("/api/state")
+    async def state():
+        return controller.snapshot()
+
+    @app.get("/api/game-data")
+    async def game_data():
+        return controller.game_data.to_dict(config.champ_select.favorites)
+
+    @app.get("/api/asset")
+    async def asset(path: str):
+        """Proxy for champion and spell icons (the client requires auth)."""
+        if not path.startswith(ASSET_PREFIX) or ".." in path:
+            return JSONResponse({"error": "Pfad nicht erlaubt."}, status_code=400)
+        cached = asset_cache.get(path)
+        if cached is None:
+            try:
+                cached = await controller.lcu.get_bytes(path)
+            except LcuError as exc:
+                return JSONResponse({"error": exc.message}, status_code=502 if exc.status is None else exc.status)
+            asset_cache[path] = cached
+            if len(asset_cache) > ASSET_CACHE_SIZE:
+                asset_cache.popitem(last=False)
+        else:
+            asset_cache.move_to_end(path)
+        content, media_type = cached
+        return Response(content, media_type=media_type, headers={"Cache-Control": "private, max-age=86400"})
+
+    @app.websocket("/ws")
+    async def websocket(ws: WebSocket):
+        if not token_valid(ws.cookies.get(COOKIE_NAME), token) or not same_origin(
+            ws.headers.get("origin"), ws.headers.get("host")
+        ):
+            await ws.close(code=4401)
+            return
+        await ws.accept()
+        await hub.add(ws)
+        try:
+            while True:
+                try:
+                    msg: Any = json.loads(await ws.receive_text())
+                except ValueError:
+                    continue
+                if not isinstance(msg, dict) or msg.get("type") != "action":
+                    continue
+                payload = msg.get("payload") if isinstance(msg.get("payload"), dict) else {}
+                result = await controller.run_action(str(msg.get("feature")), str(msg.get("action")), payload)
+                await ws.send_text(json.dumps({"type": "result", "id": msg.get("id"), **result}))
+        except WebSocketDisconnect:
+            pass
+        finally:
+            hub.remove(ws)
+
+    app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+    return app

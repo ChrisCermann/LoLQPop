@@ -1,0 +1,221 @@
+import copy
+
+import pytest
+
+from lolqpop.features.champ_select import (
+    BANNABLE_URI,
+    MY_SELECTION_URI,
+    PICKABLE_URI,
+    SESSION_URI,
+    action_uri,
+    build_view,
+)
+
+from .fakes import event, make_controller
+
+AHRI, LUX, JINX, ZED, YASUO, THRESH = 103, 99, 222, 238, 157, 412
+
+# Shape of a ranked draft session (LCU /lol-champ-select/v1/session), trimmed to the fields we use.
+# Ban phase, it's my turn to ban (cell 2, mid). Ally cell 0 already banned Zed.
+SESSION_BAN_PHASE = {
+    "gameId": 4711,
+    "localPlayerCellId": 2,
+    "isCustomGame": False,
+    "timer": {"phase": "BAN_PICK", "adjustedTimeLeftInPhase": 27000, "totalTimeInPhase": 30000},
+    "bans": {"myTeamBans": [], "theirTeamBans": [], "numBans": 10},
+    "actions": [
+        [
+            {"id": 1, "actorCellId": 0, "championId": ZED, "completed": True, "isAllyAction": True, "isInProgress": False, "type": "ban"},
+            {"id": 2, "actorCellId": 2, "championId": 0, "completed": False, "isAllyAction": True, "isInProgress": True, "type": "ban"},
+            {"id": 3, "actorCellId": 5, "championId": 0, "completed": False, "isAllyAction": False, "isInProgress": True, "type": "ban"},
+        ],
+        [
+            {"id": 11, "actorCellId": 0, "championId": 0, "completed": False, "isAllyAction": True, "isInProgress": False, "type": "pick"},
+            {"id": 12, "actorCellId": 2, "championId": 0, "completed": False, "isAllyAction": True, "isInProgress": False, "type": "pick"},
+        ],
+    ],
+    "myTeam": [
+        {"cellId": 0, "assignedPosition": "top", "championId": 0, "championPickIntent": 0, "gameName": "Ally", "tagLine": "EUW", "spell1Id": 4, "spell2Id": 12},
+        {"cellId": 2, "assignedPosition": "middle", "championId": 0, "championPickIntent": AHRI, "gameName": "Chris", "tagLine": "EUW", "spell1Id": 4, "spell2Id": 14},
+    ],
+    "theirTeam": [
+        {"cellId": 5, "assignedPosition": "", "championId": 0, "championPickIntent": 0, "gameName": "", "spell1Id": 0, "spell2Id": 0},
+    ],
+}
+
+
+def pick_phase_session(hovered: int = 0) -> dict:
+    s = copy.deepcopy(SESSION_BAN_PHASE)
+    ban_actions, pick_actions = s["actions"]
+    ban_actions[1].update(championId=YASUO, completed=True, isInProgress=False)
+    ban_actions[2].update(championId=THRESH, completed=True, isInProgress=False)
+    pick_actions[0].update(championId=JINX, completed=True)
+    pick_actions[1].update(isInProgress=True, championId=hovered)
+    s["myTeam"][0]["championId"] = JINX
+    s["myTeam"][1]["championId"] = hovered
+    return s
+
+
+async def started(session, pickable=(AHRI, LUX), bannable=(AHRI, LUX, YASUO)):
+    controller, lcu, _ = make_controller()
+    lcu.on("GET", PICKABLE_URI, list(pickable))
+    lcu.on("GET", BANNABLE_URI, list(bannable))
+    feature = controller.features["champ_select"]
+    await feature.on_event(event(SESSION_URI, session, "Create"))
+    return controller, lcu, feature
+
+
+def test_view_ban_phase():
+    view = build_view(SESSION_BAN_PHASE)
+    assert view["phase"] == "BAN_PICK"
+    assert view["turn"] == {"type": "ban", "mine": True, "ally": True}
+    assert view["me"]["position"] == "middle"
+    assert view["me"]["action"] == {"id": 2, "type": "ban", "champion_id": 0}
+    assert view["bans"] == {"ally": [ZED], "enemy": []}
+    me = next(p for p in view["my_team"] if p["is_me"])
+    assert me["champion_id"] == AHRI and me["intent"] is True and me["locked"] is False
+    assert me["name"] == "Chris#EUW"
+    assert view["their_team"][0]["acting"] is True
+
+
+def test_view_pick_phase():
+    view = build_view(pick_phase_session(hovered=AHRI))
+    assert view["turn"] == {"type": "pick", "mine": True, "ally": True}
+    assert view["bans"] == {"ally": [ZED, YASUO], "enemy": [THRESH]}
+    ally = view["my_team"][0]
+    assert ally["champion_id"] == JINX and ally["locked"] is True
+    me = view["my_team"][1]
+    assert me["champion_id"] == AHRI and me["locked"] is False and me["acting"] is True
+
+
+def test_view_uses_bans_field_as_fallback():
+    s = copy.deepcopy(SESSION_BAN_PHASE)
+    s["actions"] = []
+    s["bans"] = {"myTeamBans": [ZED], "theirTeamBans": [THRESH]}
+    assert build_view(s)["bans"] == {"ally": [ZED], "enemy": [THRESH]}
+
+
+async def test_state_includes_available_champions_and_spells():
+    controller, lcu, feature = await started(SESSION_BAN_PHASE)
+    controller.game_data.set_data(
+        [{"id": AHRI, "name": "Ahri", "alias": "Ahri"}],
+        [
+            {"id": 4, "name": "Flash", "gameModes": ["CLASSIC", "ARAM"], "iconPath": "/x"},
+            {"id": 32, "name": "Mark", "gameModes": ["ARAM"], "iconPath": "/y"},
+        ],
+    )
+    state = feature.state()
+    assert state["active"] is True
+    assert state["pickable"] == [AHRI, LUX]
+    assert state["bannable"] == [AHRI, LUX, YASUO]
+    assert state["spells"] == [4]  # no gameflow mode known -> CLASSIC
+    assert 0 < state["time_left_ms"] <= 27000
+
+
+async def test_session_end():
+    controller, lcu, feature = await started(SESSION_BAN_PHASE)
+    await feature.on_event(event(SESSION_URI, None, "Delete"))
+    assert feature.state() == {"active": False}
+
+
+async def test_available_lists_refreshed_only_when_turn_changes():
+    controller, lcu, feature = await started(SESSION_BAN_PHASE)
+    await feature.on_event(event(SESSION_URI, SESSION_BAN_PHASE))  # timer tick, same turn
+    assert len(lcu.calls_to("GET", PICKABLE_URI)) == 1
+    await feature.on_event(event(SESSION_URI, pick_phase_session()))
+    assert len(lcu.calls_to("GET", PICKABLE_URI)) == 2
+
+
+async def test_hover_ban():
+    controller, lcu, _ = await started(SESSION_BAN_PHASE)
+    assert await controller.run_action("champ_select", "hover", {"champion_id": YASUO}) == {"ok": True}
+    assert lcu.calls_to("PATCH", action_uri(2)) == [{"championId": YASUO}]
+
+
+async def test_hover_rejects_unavailable_champion():
+    controller, lcu, _ = await started(SESSION_BAN_PHASE)
+    result = await controller.run_action("champ_select", "hover", {"champion_id": ZED})
+    assert result == {"ok": False, "error": "Dieser Champion kann nicht gebannt werden."}
+    assert lcu.calls_to("PATCH", action_uri(2)) == []
+
+
+async def test_hover_sets_intent_when_not_my_turn():
+    s = copy.deepcopy(SESSION_BAN_PHASE)
+    s["actions"][0][1].update(completed=True, isInProgress=False, championId=YASUO)
+    controller, lcu, feature = await started(s)
+    assert feature.state()["me"]["can_set_intent"] is True
+    assert (await controller.run_action("champ_select", "hover", {"champion_id": LUX}))["ok"] is True
+    assert lcu.calls_to("PATCH", action_uri(12)) == [{"championId": LUX}]
+
+
+async def test_lock_hovered_champion():
+    controller, lcu, _ = await started(pick_phase_session(hovered=AHRI))
+    assert await controller.run_action("champ_select", "lock", {}) == {"ok": True}
+    assert lcu.calls_to("POST", action_uri(12) + "/complete") == [None]
+    assert lcu.calls_to("PATCH", action_uri(12)) == []
+
+
+async def test_lock_with_other_champion_hovers_first():
+    controller, lcu, _ = await started(pick_phase_session(hovered=AHRI))
+    assert (await controller.run_action("champ_select", "lock", {"champion_id": LUX}))["ok"] is True
+    assert [(m, p) for m, p, _ in lcu.calls if m != "GET"] == [
+        ("PATCH", action_uri(12)),
+        ("POST", action_uri(12) + "/complete"),
+    ]
+
+
+async def test_lock_without_selection():
+    controller, lcu, _ = await started(pick_phase_session(hovered=0))
+    result = await controller.run_action("champ_select", "lock", {})
+    assert result == {"ok": False, "error": "Wähle zuerst einen Champion aus."}
+
+
+async def test_lock_when_not_my_turn():
+    s = pick_phase_session()
+    s["actions"][1][1]["isInProgress"] = False
+    controller, lcu, _ = await started(s)
+    result = await controller.run_action("champ_select", "lock", {})
+    assert result == {"ok": False, "error": "Du bist gerade nicht an der Reihe."}
+
+
+async def test_lock_failure_from_client():
+    controller, lcu, _ = await started(pick_phase_session(hovered=AHRI))
+    lcu.fail("POST", action_uri(12) + "/complete", "Champion already picked", 500)
+    result = await controller.run_action("champ_select", "lock", {})
+    assert result == {"ok": False, "error": "Aktion fehlgeschlagen: Champion already picked"}
+
+
+async def test_spells():
+    controller, lcu, _ = await started(SESSION_BAN_PHASE)
+    assert (await controller.run_action("champ_select", "spells", {"spell1_id": 14, "spell2_id": 4}))["ok"] is True
+    assert lcu.calls_to("PATCH", MY_SELECTION_URI) == [{"spell1Id": 14, "spell2Id": 4}]
+
+
+@pytest.mark.parametrize("payload", [{"spell1_id": 4, "spell2_id": 4}, {"spell1_id": "4", "spell2_id": 14}, {}])
+async def test_spells_invalid(payload):
+    controller, lcu, _ = await started(SESSION_BAN_PHASE)
+    assert (await controller.run_action("champ_select", "spells", payload))["ok"] is False
+    assert lcu.calls_to("PATCH", MY_SELECTION_URI) == []
+
+
+async def test_actions_without_champ_select():
+    controller, lcu, _ = make_controller()
+    result = await controller.run_action("champ_select", "hover", {"champion_id": AHRI})
+    assert result == {"ok": False, "error": "Keine Champion-Auswahl aktiv."}
+
+
+def test_favorites_resolution():
+    from lolqpop.game_data import GameData
+
+    gd = GameData()
+    gd.set_data(
+        [
+            {"id": -1, "name": "None", "alias": "None"},
+            {"id": 145, "name": "Kai'Sa", "alias": "Kaisa"},
+            {"id": 21, "name": "Miss Fortune", "alias": "MissFortune"},
+            {"id": 62, "name": "Wukong", "alias": "MonkeyKing"},
+        ],
+        [],
+    )
+    assert gd.resolve_favorites(["kaisa", "Miss Fortune", "MonkeyKing", "Unknown", "Kai'Sa"]) == [145, 21, 62]
+    assert -1 not in gd.champions

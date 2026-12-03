@@ -2,9 +2,10 @@
 create a Feature subclass in this package and append it to FEATURES."""
 
 from .base import ActionError, Feature, FeatureContext
+from .champ_select import ChampSelectFeature
 from .gameflow import GameflowFeature
 from .ready_check import ReadyCheckFeature
 
-FEATURES: list[type[Feature]] = [GameflowFeature, ReadyCheckFeature]
+FEATURES: list[type[Feature]] = [GameflowFeature, ReadyCheckFeature, ChampSelectFeature]
 
 __all__ = ["FEATURES", "ActionError", "Feature", "FeatureContext"]

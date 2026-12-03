@@ -1,0 +1,242 @@
+"""Champ select: view model for the web app, hover, lock-in, summoner spells."""
+
+from __future__ import annotations
+
+import logging
+import time
+from typing import Any
+
+from ..lcu import LcuError, LcuEvent
+from .base import ActionError, Feature, int_arg
+
+log = logging.getLogger(__name__)
+
+BASE = "/lol-champ-select/v1"
+SESSION_URI = f"{BASE}/session"
+PICKABLE_URI = f"{BASE}/pickable-champion-ids"
+BANNABLE_URI = f"{BASE}/bannable-champion-ids"
+MY_SELECTION_URI = f"{SESSION_URI}/my-selection"
+
+
+def action_uri(action_id: int) -> str:
+    return f"{SESSION_URI}/actions/{action_id}"
+
+
+def flatten_actions(session: dict[str, Any]) -> list[dict[str, Any]]:
+    return [a for group in session.get("actions") or [] for a in group if isinstance(a, dict)]
+
+
+def my_current_action(session: dict[str, Any]) -> dict[str, Any] | None:
+    """My action that is in progress right now (ban or pick)."""
+    local = session.get("localPlayerCellId")
+    for a in flatten_actions(session):
+        if a.get("actorCellId") == local and a.get("isInProgress") and not a.get("completed"):
+            return a
+    return None
+
+
+def my_pending_pick(session: dict[str, Any]) -> dict[str, Any] | None:
+    """My not yet completed pick action (used to show a pick intent before my turn)."""
+    local = session.get("localPlayerCellId")
+    for a in flatten_actions(session):
+        if a.get("actorCellId") == local and a.get("type") == "pick" and not a.get("completed"):
+            return a
+    return None
+
+
+def _player(p: dict[str, Any], local_cell: Any, locked_cells: set[int], acting_cells: set[int], ally: bool) -> dict[str, Any]:
+    cell = p.get("cellId")
+    champion = p.get("championId") or 0
+    intent = p.get("championPickIntent") or 0
+    name = p.get("gameName") or ""
+    if name and p.get("tagLine"):
+        name = f"{name}#{p['tagLine']}"
+    return {
+        "cell_id": cell,
+        "position": (p.get("assignedPosition") or "").lower(),
+        "name": name,
+        "champion_id": champion or intent,
+        "locked": champion > 0 and cell in locked_cells,
+        "intent": champion == 0 and intent > 0,
+        "acting": cell in acting_cells,
+        "is_me": ally and cell == local_cell,
+        "spell1_id": p.get("spell1Id") or 0,
+        "spell2_id": p.get("spell2Id") or 0,
+    }
+
+
+def build_view(session: dict[str, Any]) -> dict[str, Any]:
+    """Reduce the LCU session to what the phone needs to show."""
+    local = session.get("localPlayerCellId")
+    actions = flatten_actions(session)
+    in_progress = [a for a in actions if a.get("isInProgress") and not a.get("completed")]
+    acting_cells = {a.get("actorCellId") for a in in_progress}
+    locked_cells = {a.get("actorCellId") for a in actions if a.get("type") == "pick" and a.get("completed")}
+
+    my_team = [_player(p, local, locked_cells, acting_cells, True) for p in session.get("myTeam") or []]
+    their_team = [_player(p, local, locked_cells, acting_cells, False) for p in session.get("theirTeam") or []]
+    me = next((p for p in my_team if p["is_me"]), None)
+
+    ally_bans = [a["championId"] for a in actions if a.get("type") == "ban" and a.get("completed") and a.get("isAllyAction") and a.get("championId")]
+    enemy_bans = [a["championId"] for a in actions if a.get("type") == "ban" and a.get("completed") and not a.get("isAllyAction") and a.get("championId")]
+    bans = session.get("bans") or {}
+    ally_bans = ally_bans or [c for c in bans.get("myTeamBans") or [] if c]
+    enemy_bans = enemy_bans or [c for c in bans.get("theirTeamBans") or [] if c]
+
+    current = my_current_action(session)
+    pending_pick = my_pending_pick(session)
+    turn_type = in_progress[0].get("type") if in_progress else None
+    timer = session.get("timer") or {}
+
+    return {
+        "active": True,
+        "phase": timer.get("phase") or "",
+        "time_left_ms": int(timer.get("adjustedTimeLeftInPhase") or 0),
+        "total_time_ms": int(timer.get("totalTimeInPhase") or 0),
+        "turn": {
+            "type": turn_type,  # "ban", "pick" or other
+            "mine": current is not None,
+            "ally": any(a.get("isAllyAction") for a in in_progress),
+        },
+        "me": {
+            "cell_id": local,
+            "position": me["position"] if me else "",
+            "champion_id": me["champion_id"] if me else 0,
+            "locked": bool(me and me["locked"]),
+            "spell1_id": me["spell1_id"] if me else 0,
+            "spell2_id": me["spell2_id"] if me else 0,
+            "action": (
+                {"id": current.get("id"), "type": current.get("type"), "champion_id": current.get("championId") or 0}
+                if current
+                else None
+            ),
+            "can_set_intent": current is None and pending_pick is not None,
+        },
+        "my_team": my_team,
+        "their_team": their_team,
+        "bans": {"ally": ally_bans, "enemy": enemy_bans},
+        "is_custom": bool(session.get("isCustomGame")),
+    }
+
+
+class ChampSelectFeature(Feature):
+    name = "champ_select"
+    subscriptions = (BASE,)
+
+    def __init__(self, ctx) -> None:
+        super().__init__(ctx)
+        self._session: dict[str, Any] | None = None
+        self._received_at = 0.0
+        self._pickable: list[int] = []
+        self._bannable: list[int] = []
+        self._last_action_key: tuple[Any, ...] | None = None
+
+    # --- state updates -------------------------------------------------
+
+    async def on_connect(self) -> None:
+        try:
+            session = await self.ctx.lcu.request("GET", SESSION_URI)
+        except LcuError:
+            session = None  # 404 "No active delegate" outside of champ select
+        await self._set_session(session)
+
+    async def on_disconnect(self) -> None:
+        await self._set_session(None)
+
+    async def on_event(self, event: LcuEvent) -> None:
+        deleted = event.event_type == "Delete"
+        if event.uri == SESSION_URI:
+            await self._set_session(None if deleted else event.data)
+        elif event.uri == PICKABLE_URI and isinstance(event.data, list):
+            self._pickable = event.data
+            self.ctx.changed()
+        elif event.uri == BANNABLE_URI and isinstance(event.data, list):
+            self._bannable = event.data
+            self.ctx.changed()
+
+    async def _set_session(self, session: Any) -> None:
+        self._session = session if isinstance(session, dict) else None
+        self._received_at = time.monotonic()
+        if self._session is None:
+            self._pickable, self._bannable, self._last_action_key = [], [], None
+        else:
+            # Availability changes with every turn (picks/bans of others), refresh when it advances
+            current = my_current_action(self._session)
+            key = (
+                self._session.get("gameId"),
+                (self._session.get("timer") or {}).get("phase"),
+                current.get("id") if current else None,
+                sum(1 for a in flatten_actions(self._session) if a.get("completed")),
+            )
+            if key != self._last_action_key:
+                self._last_action_key = key
+                await self._refresh_available()
+        self.ctx.changed()
+
+    async def _refresh_available(self) -> None:
+        for uri, attr in ((PICKABLE_URI, "_pickable"), (BANNABLE_URI, "_bannable")):
+            try:
+                ids = await self.ctx.lcu.request("GET", uri)
+                if isinstance(ids, list):
+                    setattr(self, attr, ids)
+            except LcuError as exc:
+                log.debug("Could not load %s: %s", uri, exc.message)
+
+    def state(self) -> dict[str, Any]:
+        if self._session is None:
+            return {"active": False}
+        view = build_view(self._session)
+        elapsed_ms = int((time.monotonic() - self._received_at) * 1000)
+        view["time_left_ms"] = max(0, view["time_left_ms"] - elapsed_ms)
+        view["pickable"] = self._pickable
+        view["bannable"] = self._bannable
+        gameflow = self.ctx.get_feature("gameflow")
+        view["spells"] = self.ctx.game_data.spells_for_mode(getattr(gameflow, "game_mode", ""))
+        return view
+
+    # --- actions -------------------------------------------------------
+
+    def _require_session(self) -> dict[str, Any]:
+        if self._session is None:
+            raise ActionError("Keine Champion-Auswahl aktiv.")
+        return self._session
+
+    def _check_available(self, action_type: str, champion_id: int) -> None:
+        if action_type == "ban" and self._bannable and champion_id not in self._bannable:
+            raise ActionError("Dieser Champion kann nicht gebannt werden.")
+        if action_type == "pick" and self._pickable and champion_id not in self._pickable:
+            raise ActionError("Dieser Champion ist nicht verfügbar.")
+
+    async def action_hover(self, payload: dict[str, Any]) -> None:
+        """Select a champion without locking it (or set the pick intent before my turn)."""
+        session = self._require_session()
+        champion_id = int_arg(payload, "champion_id")
+        action = my_current_action(session) or my_pending_pick(session)
+        if action is None:
+            raise ActionError("Du hast gerade keine Auswahl zu treffen.")
+        self._check_available(action.get("type", ""), champion_id)
+        await self.ctx.lcu.request("PATCH", action_uri(action["id"]), {"championId": champion_id})
+
+    async def action_lock(self, payload: dict[str, Any]) -> None:
+        """Lock in the hovered champion (pick or ban)."""
+        session = self._require_session()
+        action = my_current_action(session)
+        if action is None:
+            raise ActionError("Du bist gerade nicht an der Reihe.")
+        champion_id = payload.get("champion_id") or action.get("championId") or 0
+        if not isinstance(champion_id, int) or champion_id <= 0:
+            raise ActionError("Wähle zuerst einen Champion aus.")
+        self._check_available(action.get("type", ""), champion_id)
+        if champion_id != action.get("championId"):
+            await self.ctx.lcu.request("PATCH", action_uri(action["id"]), {"championId": champion_id})
+        await self.ctx.lcu.request("POST", action_uri(action["id"]) + "/complete")
+
+    async def action_spells(self, payload: dict[str, Any]) -> None:
+        self._require_session()
+        spell1, spell2 = int_arg(payload, "spell1_id"), int_arg(payload, "spell2_id")
+        if spell1 == spell2:
+            raise ActionError("Zweimal derselbe Zauber geht nicht.")
+        known = self.ctx.game_data.spells
+        if known and (spell1 not in known or spell2 not in known):
+            raise ActionError("Unbekannter Beschwörerzauber.")
+        await self.ctx.lcu.request("PATCH", MY_SELECTION_URI, {"spell1Id": spell1, "spell2Id": spell2})
