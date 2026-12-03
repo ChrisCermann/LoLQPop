@@ -28,7 +28,9 @@ class FakeLcu:
         if key in self.errors:
             raise self.errors[key]
         if key in self.responses:
-            return self.responses[key]
+            response = self.responses[key]
+            # callables simulate a client whose answer depends on earlier calls
+            return response(body) if callable(response) else response
         if method == "GET":
             raise LcuError("No active delegate", 404)
         return None

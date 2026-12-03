@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import time
@@ -19,6 +20,9 @@ PICKABLE_URI = f"{BASE}/pickable-champion-ids"
 BANNABLE_URI = f"{BASE}/bannable-champion-ids"
 MY_SELECTION_URI = f"{SESSION_URI}/my-selection"
 DEBUG_DUMP_PATH = APP_DIR / "champselect-debug.json"
+# After a lock-in request, check the session this many times with this delay (seconds)
+LOCK_CONFIRM_CHECKS = 3
+LOCK_CONFIRM_DELAY = 0.3
 
 
 def action_uri(action_id: int) -> str:
@@ -234,20 +238,53 @@ class ChampSelectFeature(Feature):
         if not isinstance(champion_id, int) or champion_id <= 0:
             raise ActionError("Wähle zuerst einen Champion aus.")
         self._check_available(action.get("type", ""), champion_id)
-        uri = action_uri(action["id"])
-        log.info("Lock-in: action %s (%s), champion %s", action["id"], action.get("type"), champion_id)
-        if champion_id != action.get("championId"):
-            await self.ctx.lcu.request("PATCH", uri, {"championId": champion_id})
-        try:
-            await self.ctx.lcu.request("POST", uri + "/complete")
-        except LcuError as exc:
-            # Fallback: the action type also accepts "completed" via PATCH
-            log.warning("POST complete failed (%s, HTTP %s), trying PATCH completed", exc.message, exc.status)
+        action_id = action["id"]
+        uri = action_uri(action_id)
+        log.info("Lock-in: action %s (%s), champion %s", action_id, action.get("type"), champion_id)
+
+        # The client may answer "success" without locking (seen in the practice tool),
+        # so every attempt is verified against a fresh session.
+        attempts = (
+            ("PATCH completed", "PATCH", uri, {"championId": champion_id, "completed": True}),
+            ("POST complete", "POST", uri + "/complete", None),
+        )
+        errors = []
+        for label, method, attempt_uri, body in attempts:
             try:
-                await self.ctx.lcu.request("PATCH", uri, {"championId": champion_id, "completed": True})
-            except LcuError:
-                self._dump_session(f"lock failed: {exc.message}")
-                raise
+                if method == "POST" and champion_id != action.get("championId"):
+                    await self.ctx.lcu.request("PATCH", uri, {"championId": champion_id})
+                await self.ctx.lcu.request(method, attempt_uri, body)
+            except LcuError as exc:
+                log.warning("Lock-in via %s failed: %s (HTTP %s)", label, exc.message, exc.status)
+                errors.append(exc.message)
+                continue
+            if await self._action_completed(action_id):
+                log.info("Lock-in via %s confirmed", label)
+                return
+            log.warning("Lock-in via %s answered OK but the action is not completed", label)
+
+        self._dump_session(f"lock not confirmed: {errors or 'client accepted but did not lock'}")
+        raise ActionError(
+            "Der Client hat das Lock-in nicht übernommen. "
+            + (f"Meldung: {errors[-1]}" if errors else "Details stehen in lolqpop.log.")
+        )
+
+    async def _action_completed(self, action_id: int) -> bool:
+        """Ask the client for the current session and check whether the action is done."""
+        for _ in range(LOCK_CONFIRM_CHECKS):
+            await asyncio.sleep(LOCK_CONFIRM_DELAY)
+            try:
+                session = await self.ctx.lcu.request("GET", SESSION_URI)
+            except LcuError as exc:
+                # 404: champ select is over (game starting), so the lock went through
+                return exc.status == 404
+            if not isinstance(session, dict):
+                return False
+            await self._set_session(session)
+            action = next((a for a in flatten_actions(session) if a.get("id") == action_id), None)
+            if action is None or action.get("completed"):
+                return True
+        return False
 
     def _dump_session(self, reason: str) -> None:
         """Save the raw session next to the config to analyse lock-in problems."""

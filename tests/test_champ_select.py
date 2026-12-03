@@ -148,29 +148,106 @@ async def test_hover_sets_intent_when_not_my_turn():
     assert lcu.calls_to("PATCH", action_uri(12)) == [{"championId": LUX}]
 
 
-async def test_lock_hovered_champion():
-    controller, lcu, _ = await started(pick_phase_session(hovered=AHRI))
+@pytest.fixture(autouse=True)
+def fast_lock_checks(monkeypatch, tmp_path):
+    from lolqpop.features import champ_select
+
+    monkeypatch.setattr(champ_select, "LOCK_CONFIRM_DELAY", 0)
+    monkeypatch.setattr(champ_select, "DEBUG_DUMP_PATH", tmp_path / "champselect-debug.json")
+    return tmp_path / "champselect-debug.json"
+
+
+def simulate_client(lcu, session, locks_via):
+    """Fake client: GET session reflects a lock only if it came via one of `locks_via`."""
+
+    def get_session(_body):
+        s = copy.deepcopy(session)
+        locked = any(
+            (m, p) in locks_via and (m != "PATCH" or (b or {}).get("completed"))
+            for m, p, b in lcu.calls
+        )
+        if locked:
+            s["actions"][1][1].update(completed=True, isInProgress=False)
+        return s
+
+    lcu.on("GET", SESSION_URI, get_session)
+
+
+LOCK_PATCH = ("PATCH", action_uri(12))
+LOCK_POST = ("POST", action_uri(12) + "/complete")
+
+
+async def test_lock_via_patch_completed():
+    session = pick_phase_session(hovered=AHRI)
+    controller, lcu, _ = await started(session)
+    simulate_client(lcu, session, {LOCK_PATCH})
     assert await controller.run_action("champ_select", "lock", {}) == {"ok": True}
-    assert lcu.calls_to("POST", action_uri(12) + "/complete") == [None]
-    assert lcu.calls_to("PATCH", action_uri(12)) == []
+    assert lcu.calls_to("PATCH", action_uri(12)) == [{"championId": AHRI, "completed": True}]
+    assert lcu.calls_to(*LOCK_POST) == []
 
 
-async def test_lock_with_other_champion_hovers_first():
-    controller, lcu, _ = await started(pick_phase_session(hovered=AHRI))
+async def test_lock_falls_back_to_post_when_patch_is_ignored():
+    # the practice tool answered OK without locking: the next way must be tried
+    session = pick_phase_session(hovered=AHRI)
+    controller, lcu, _ = await started(session)
+    simulate_client(lcu, session, {LOCK_POST})
+    assert await controller.run_action("champ_select", "lock", {}) == {"ok": True}
+    assert lcu.calls_to(*LOCK_POST) == [None]
+
+
+async def test_lock_falls_back_to_post_when_patch_fails():
+    session = pick_phase_session(hovered=AHRI)
+    controller, lcu, _ = await started(session)
+    simulate_client(lcu, session, {LOCK_POST})
+    lcu.fail("PATCH", action_uri(12), "Invalid request", 400)
+    assert await controller.run_action("champ_select", "lock", {}) == {"ok": True}
+
+
+async def test_lock_with_other_champion_uses_that_champion():
+    session = pick_phase_session(hovered=AHRI)
+    controller, lcu, _ = await started(session)
+    simulate_client(lcu, session, {LOCK_PATCH})
     assert (await controller.run_action("champ_select", "lock", {"champion_id": LUX}))["ok"] is True
-    assert [(m, p) for m, p, _ in lcu.calls if m != "GET"] == [
-        ("PATCH", action_uri(12)),
-        ("POST", action_uri(12) + "/complete"),
-    ]
+    assert lcu.calls_to("PATCH", action_uri(12)) == [{"championId": LUX, "completed": True}]
 
 
 async def test_lock_uses_pick_intent_when_action_is_empty():
     s = pick_phase_session(hovered=0)
     s["myTeam"][1]["championPickIntent"] = LUX
     controller, lcu, _ = await started(s)
+    simulate_client(lcu, s, {LOCK_PATCH})
     assert await controller.run_action("champ_select", "lock", {}) == {"ok": True}
-    assert lcu.calls_to("PATCH", action_uri(12)) == [{"championId": LUX}]
-    assert lcu.calls_to("POST", action_uri(12) + "/complete") == [None]
+    assert lcu.calls_to("PATCH", action_uri(12)) == [{"championId": LUX, "completed": True}]
+
+
+async def test_lock_not_confirmed_reports_error_and_dumps(fast_lock_checks):
+    session = pick_phase_session(hovered=AHRI)
+    controller, lcu, _ = await started(session)
+    simulate_client(lcu, session, set())  # accepts every request, never locks
+    result = await controller.run_action("champ_select", "lock", {})
+    assert result["ok"] is False
+    assert "nicht übernommen" in result["error"]
+    assert lcu.calls_to(*LOCK_POST) == [None]
+    assert '"localPlayerCellId": 2' in fast_lock_checks.read_text(encoding="utf-8")
+
+
+async def test_lock_failure_message_from_client(fast_lock_checks):
+    session = pick_phase_session(hovered=AHRI)
+    controller, lcu, _ = await started(session)
+    simulate_client(lcu, session, set())
+    lcu.fail("PATCH", action_uri(12), "Champion already picked", 500)
+    lcu.fail(*LOCK_POST, "Champion already picked", 500)
+    result = await controller.run_action("champ_select", "lock", {})
+    assert result == {"ok": False, "error": "Der Client hat das Lock-in nicht übernommen. Meldung: Champion already picked"}
+
+
+async def test_lock_done_when_champ_select_ends():
+    session = pick_phase_session(hovered=AHRI)
+    controller, lcu, _ = await started(session)
+    lcu.fail("GET", SESSION_URI, "No active delegate", 404)
+    # session gone right after the request (game starting): counts as locked
+    assert await controller.run_action("champ_select", "lock", {}) == {"ok": True}
+    assert lcu.calls_to(*LOCK_POST) == []
 
 
 async def test_lock_without_selection():
@@ -181,35 +258,12 @@ async def test_lock_without_selection():
     assert result == {"ok": False, "error": "Wähle zuerst einen Champion aus."}
 
 
-async def test_lock_when_not_my_turn(tmp_path, monkeypatch):
-    from lolqpop.features import champ_select
-
-    monkeypatch.setattr(champ_select, "DEBUG_DUMP_PATH", tmp_path / "dump.json")
+async def test_lock_when_not_my_turn():
     s = pick_phase_session()
     s["actions"][1][1]["isInProgress"] = False
     controller, lcu, _ = await started(s)
     result = await controller.run_action("champ_select", "lock", {})
     assert result == {"ok": False, "error": "Du bist gerade nicht an der Reihe."}
-
-
-async def test_lock_falls_back_to_patch_completed():
-    controller, lcu, _ = await started(pick_phase_session(hovered=AHRI))
-    lcu.fail("POST", action_uri(12) + "/complete", "Invalid request", 400)
-    assert await controller.run_action("champ_select", "lock", {}) == {"ok": True}
-    assert lcu.calls_to("PATCH", action_uri(12)) == [{"championId": AHRI, "completed": True}]
-
-
-async def test_lock_failure_from_client(tmp_path, monkeypatch):
-    from lolqpop.features import champ_select
-
-    dump = tmp_path / "dump.json"
-    monkeypatch.setattr(champ_select, "DEBUG_DUMP_PATH", dump)
-    controller, lcu, _ = await started(pick_phase_session(hovered=AHRI))
-    lcu.fail("POST", action_uri(12) + "/complete", "Champion already picked", 500)
-    lcu.fail("PATCH", action_uri(12), "Champion already picked", 500)
-    result = await controller.run_action("champ_select", "lock", {})
-    assert result == {"ok": False, "error": "Aktion fehlgeschlagen: Champion already picked"}
-    assert '"localPlayerCellId": 2' in dump.read_text(encoding="utf-8")
 
 
 async def test_spells():

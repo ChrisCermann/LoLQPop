@@ -9,3 +9,7 @@ __pycache__/
 # PyInstaller output
 build/
 dist/
+
+# Runtime files (contain local paths/IPs)
+lolqpop.log*
+champselect-debug.json

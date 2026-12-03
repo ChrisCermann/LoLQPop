@@ -295,7 +295,9 @@ class DemoLcu:
         if "/actions/" in path:
             action_id = int(path.split("/actions/")[1].split("/")[0])
             action = next(a for g in self.session["actions"] for a in g if a["id"] == action_id)
-            if path.endswith("/complete"):
+            if action["isInProgress"] and isinstance(body, dict) and body.get("championId"):
+                action["championId"] = body["championId"]
+            if path.endswith("/complete") or (isinstance(body, dict) and body.get("completed")):
                 if not action["isInProgress"]:
                     raise LcuError("Action is not in progress", 500)
                 if action["championId"] in self.taken():
