@@ -1,0 +1,34 @@
+# LoLQPop configuration.
+# On first start this file is copied to config.toml and a random token
+# and ntfy topic are generated. Edit config.toml, not this file.
+
+[server]
+host = "0.0.0.0"
+port = 8765
+# Secret access token for the web app. Generated automatically if empty.
+token = ""
+# Optional: address used for the link in push notifications,
+# e.g. "http://100.64.1.2:8765" (Tailscale/ZeroTier). Empty = LAN IP of this PC.
+public_url = ""
+
+[ntfy]
+enabled = true
+server = "https://ntfy.sh"
+# Topic you subscribe to in the ntfy app. Generated automatically if empty.
+# Anyone who knows the topic can read it, so keep it hard to guess.
+topic = ""
+
+[ready_check]
+# Accept matches automatically, without touching the phone.
+auto_accept = false
+# Seconds to wait before auto-accepting.
+auto_accept_delay = 2.0
+
+[champ_select]
+# Champions shown at the top of the grid (name or alias, case-insensitive).
+favorites = ["Ahri", "Jinx", "Lux"]
+
+[lcu]
+# Path to the League client's lockfile. If it is not found there,
+# the credentials are read from the running LeagueClientUx.exe.
+lockfile = 'C:\Riot Games\League of Legends\lockfile'

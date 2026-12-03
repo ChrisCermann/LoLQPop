@@ -1,0 +1,64 @@
+"""Push notifications via ntfy.sh (or a self-hosted ntfy server)."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from typing import Any, Protocol
+
+import aiohttp
+
+from ..config import NtfyConfig
+
+log = logging.getLogger(__name__)
+
+
+class Notifier(Protocol):
+    async def ready_check(self, auto_accept: bool) -> None: ...
+
+
+class NtfyNotifier:
+    def __init__(self, config: NtfyConfig, click_url: str) -> None:
+        self._config = config
+        # Deliberately without the access token: ntfy topics are readable by anyone who knows them
+        self._click_url = click_url
+
+    def build_payload(self, title: str, message: str, priority: int, tags: list[str]) -> dict[str, Any]:
+        return {
+            "topic": self._config.topic,
+            "title": title,
+            "message": message,
+            "priority": priority,
+            "tags": tags,
+            "click": self._click_url,
+            "actions": [{"action": "view", "label": "App öffnen", "url": self._click_url, "clear": True}],
+        }
+
+    async def send(self, title: str, message: str, priority: int = 3, tags: list[str] | None = None) -> bool:
+        if not self._config.enabled or not self._config.topic:
+            return False
+        # JSON publishing to the server root supports umlauts, headers would not
+        payload = self.build_payload(title, message, priority, tags or [])
+        try:
+            async with aiohttp.ClientSession() as session:
+                async with session.post(
+                    self._config.server.rstrip("/"), json=payload, timeout=aiohttp.ClientTimeout(total=10)
+                ) as resp:
+                    if resp.status >= 400:
+                        log.warning("ntfy answered HTTP %s: %s", resp.status, await resp.text())
+                        return False
+            return True
+        except (aiohttp.ClientError, asyncio.TimeoutError) as exc:
+            log.warning("ntfy push failed: %s", exc)
+            return False
+
+    async def ready_check(self, auto_accept: bool) -> None:
+        if auto_accept:
+            await self.send("Match gefunden", "Wird automatisch angenommen.", priority=3, tags=["video_game"])
+        else:
+            await self.send(
+                "Match gefunden!",
+                "Jetzt annehmen – du hast etwa 10 Sekunden.",
+                priority=5,
+                tags=["rotating_light", "video_game"],
+            )

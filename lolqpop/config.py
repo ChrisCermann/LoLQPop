@@ -1,0 +1,151 @@
+"""Loading and validating config.toml."""
+
+from __future__ import annotations
+
+import re
+import secrets
+import tomllib
+from dataclasses import dataclass, field, fields
+from pathlib import Path
+from typing import Any
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+CONFIG_PATH = PROJECT_ROOT / "config.toml"
+EXAMPLE_CONFIG_PATH = PROJECT_ROOT / "config.example.toml"
+DEFAULT_LOCKFILE = r"C:\Riot Games\League of Legends\lockfile"
+
+
+class ConfigError(Exception):
+    """Raised with a user-facing (German) message when the config is invalid."""
+
+
+@dataclass
+class ServerConfig:
+    host: str = "0.0.0.0"
+    port: int = 8765
+    token: str = ""
+    public_url: str = ""
+
+
+@dataclass
+class NtfyConfig:
+    enabled: bool = True
+    server: str = "https://ntfy.sh"
+    topic: str = ""
+
+
+@dataclass
+class ReadyCheckConfig:
+    auto_accept: bool = False
+    auto_accept_delay: float = 2.0
+
+
+@dataclass
+class ChampSelectConfig:
+    favorites: list[str] = field(default_factory=list)
+
+
+@dataclass
+class LcuConfig:
+    lockfile: str = DEFAULT_LOCKFILE
+
+
+@dataclass
+class Config:
+    server: ServerConfig = field(default_factory=ServerConfig)
+    ntfy: NtfyConfig = field(default_factory=NtfyConfig)
+    ready_check: ReadyCheckConfig = field(default_factory=ReadyCheckConfig)
+    champ_select: ChampSelectConfig = field(default_factory=ChampSelectConfig)
+    lcu: LcuConfig = field(default_factory=LcuConfig)
+
+
+_SECTIONS = {
+    "server": ServerConfig,
+    "ntfy": NtfyConfig,
+    "ready_check": ReadyCheckConfig,
+    "champ_select": ChampSelectConfig,
+    "lcu": LcuConfig,
+}
+
+
+def _check_type(section: str, key: str, value: Any, expected: Any) -> Any:
+    # ints are accepted where floats are expected; bools are not ints here
+    if expected is float and isinstance(value, int) and not isinstance(value, bool):
+        return float(value)
+    if expected is int and isinstance(value, bool):
+        raise ConfigError(f"[{section}] {key}: Zahl erwartet.")
+    if expected == list[str]:
+        if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+            raise ConfigError(f"[{section}] {key}: Liste von Texten erwartet, z. B. [\"Ahri\", \"Lux\"].")
+        return value
+    if not isinstance(value, expected):
+        names = {str: "Text", int: "Zahl", float: "Zahl", bool: "true/false"}
+        raise ConfigError(f"[{section}] {key}: {names.get(expected, expected)} erwartet.")
+    return value
+
+
+def parse_config(data: dict[str, Any]) -> Config:
+    unknown_sections = set(data) - set(_SECTIONS)
+    if unknown_sections:
+        raise ConfigError(f"Unbekannter Abschnitt in config.toml: {', '.join(sorted(unknown_sections))}")
+
+    parsed: dict[str, Any] = {}
+    for name, cls in _SECTIONS.items():
+        raw = data.get(name, {})
+        if not isinstance(raw, dict):
+            raise ConfigError(f"[{name}] muss ein Abschnitt sein.")
+        types = {f.name: f.type for f in fields(cls)}
+        unknown = set(raw) - set(types)
+        if unknown:
+            raise ConfigError(f"Unbekannter Schlüssel in [{name}]: {', '.join(sorted(unknown))}")
+        # dataclass field types are strings because of "from __future__ import annotations"
+        type_map = {"str": str, "int": int, "float": float, "bool": bool, "list[str]": list[str]}
+        values = {k: _check_type(name, k, v, type_map[types[k]]) for k, v in raw.items()}
+        parsed[name] = cls(**values)
+
+    config = Config(**parsed)
+    if not 1 <= config.server.port <= 65535:
+        raise ConfigError("[server] port muss zwischen 1 und 65535 liegen.")
+    if config.ready_check.auto_accept_delay < 0:
+        raise ConfigError("[ready_check] auto_accept_delay darf nicht negativ sein.")
+    if config.server.public_url.endswith("/"):
+        config.server.public_url = config.server.public_url.rstrip("/")
+    return config
+
+
+def _fill_secrets(text: str) -> str:
+    """Replace empty token/topic values in the TOML text with random ones."""
+    text = re.sub(r'(?m)^(\s*token\s*=\s*)""', lambda m: f'{m.group(1)}"{secrets.token_urlsafe(24)}"', text, count=1)
+    text = re.sub(r'(?m)^(\s*topic\s*=\s*)""', lambda m: f'{m.group(1)}"lolqpop-{secrets.token_hex(8)}"', text, count=1)
+    return text
+
+
+def ensure_config_file(path: Path = CONFIG_PATH, example: Path = EXAMPLE_CONFIG_PATH) -> bool:
+    """Create config.toml from the example on first start. Returns True if created."""
+    if path.exists():
+        return False
+    path.write_text(_fill_secrets(example.read_text(encoding="utf-8")), encoding="utf-8")
+    return True
+
+
+def load_config(path: Path = CONFIG_PATH) -> Config:
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        raise ConfigError(f"Konfigurationsdatei fehlt: {path}") from None
+
+    filled = _fill_secrets(text)
+    if filled != text:
+        # token or topic was empty: persist the generated values
+        path.write_text(filled, encoding="utf-8")
+        text = filled
+
+    try:
+        data = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as exc:
+        raise ConfigError(f"config.toml ist fehlerhaft: {exc}") from None
+
+    config = parse_config(data)
+    if not config.server.token:
+        raise ConfigError('[server] token ist leer. Setze token = "" (doppelte Anführungszeichen), dann wird einer erzeugt.')
+    return config
