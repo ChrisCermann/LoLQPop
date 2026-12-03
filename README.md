@@ -1,0 +1,172 @@
+# LoLQPop – League of Legends vom Handy steuern
+
+LoLQPop läuft auf deinem Windows-PC neben dem League-Client und stellt eine Web-App fürs Handy bereit. Damit kannst du:
+
+- **Matches annehmen oder ablehnen**, mit Push-Nachricht aufs Handy (über [ntfy](https://ntfy.sh)) und Countdown,
+- **die Champion-Auswahl bedienen**: Teams, Banns, Timer und wer dran ist; Champion suchen, hovern, Lock-in (für Pick und Bann), Beschwörerzauber wählen,
+- optional **automatisch annehmen**, ganz ohne Handy.
+
+Alles aktualisiert sich live, Neuladen ist nicht nötig. Die App lässt sich wie eine normale App auf den Homescreen legen (PWA).
+
+> Die App nutzt die lokale Schnittstelle des League-Clients (LCU-API). Riot unterstützt sie nicht offiziell, duldet Tools wie Auto-Accept aber seit Jahren. Mit einem Patch können sich Endpunkte ändern.
+
+---
+
+## Installation
+
+1. **Python 3.11 oder neuer** installieren: <https://www.python.org/downloads/>. Im Installer den Haken bei **„Add python.exe to PATH“** setzen.
+2. Diesen Ordner irgendwo ablegen, z. B. `C:\Projekte\LoLQPop`.
+3. **`start.bat` doppelklicken.** Beim ersten Start wird eine virtuelle Umgebung (`.venv`) angelegt, und die Pakete werden installiert. Das dauert etwa eine Minute.
+
+Danach zeigt die Konsole:
+
+- die **Adresse der Web-App** (z. B. `http://192.168.178.20:8765`),
+- einen **QR-Code** mit Link inklusive Zugangs-Token,
+- dein **ntfy-Topic**.
+
+Beim ersten Start entsteht die Datei `config.toml` mit einem zufälligen Token und ntfy-Topic.
+
+## Handy verbinden
+
+1. Handy ins **selbe WLAN** wie den PC bringen.
+2. **QR-Code aus der Konsole scannen.** Der Link enthält den Token einmalig. Danach merkt sich der Browser die Anmeldung als Cookie, und der Token verschwindet aus der Adresszeile.
+3. **Als App installieren**:
+   - Android/Chrome: Menü ⋮ → „App installieren“ bzw. „Zum Startbildschirm hinzufügen“
+   - iPhone/Safari: Teilen-Symbol → „Zum Home-Bildschirm“
+
+Falls der QR-Code nicht klappt: Adresse ohne Token öffnen und den Token aus der `config.toml` (`[server] token`) ins Anmeldefeld eingeben.
+
+### Firewall-Freigabe (falls das Handy den PC nicht erreicht)
+
+Beim ersten Start fragt Windows eventuell, ob Python im Netzwerk erreichbar sein darf. Dort **nur „Private Netzwerke“** erlauben.
+
+Kommt keine Abfrage und das Handy erreicht den PC trotzdem nicht, kannst du die Regel selbst anlegen. Dazu **PowerShell als Administrator** öffnen. Die Regel gilt nur für dein lokales Netz und nur für private Netzwerkprofile:
+
+```powershell
+New-NetFirewallRule -DisplayName "LoLQPop" -Direction Inbound -Protocol TCP -LocalPort 8765 -Action Allow -Profile Private -RemoteAddress LocalSubnet
+```
+
+Wieder entfernen:
+
+```powershell
+Remove-NetFirewallRule -DisplayName "LoLQPop"
+```
+
+Wichtig: Dein WLAN muss in Windows als **privates Netzwerk** eingestuft sein (Einstellungen → Netzwerk und Internet → WLAN → Netzwerkprofil).
+
+## Push-Nachrichten mit ntfy einrichten
+
+[ntfy](https://ntfy.sh) ist ein kostenloser Push-Dienst ohne Konto.
+
+1. App **ntfy** installieren ([Android/Play Store](https://play.google.com/store/apps/details?id=io.heckel.ntfy), [F-Droid](https://f-droid.org/packages/io.heckel.ntfy/), [iOS/App Store](https://apps.apple.com/app/ntfy/id1625396347)).
+2. In der App auf **„+“ / „Thema abonnieren“** tippen und das **Topic aus der Konsole** eintragen (z. B. `lolqpop-3f9a1c2b7d4e6f80`). Server: `ntfy.sh`.
+3. Fertig. Bei jedem gefundenen Match kommt eine Nachricht mit hoher Priorität. Ein Tipp darauf öffnet die Web-App.
+
+Hinweise:
+
+- **Wer das Topic kennt, kann die Nachrichten mitlesen.** Darum wird ein zufälliges Topic erzeugt. Die Nachricht enthält bewusst **keinen** Zugangs-Token.
+- Unter Android in den ntfy-Einstellungen des Topics ggf. „Dringende Nachrichten“ / Ton aktivieren und die Akku-Optimierung für ntfy ausschalten, damit die Nachricht sofort kommt.
+- Eigener ntfy-Server? In der `config.toml` unter `[ntfy] server` eintragen.
+
+## Konfiguration (`config.toml`)
+
+| Abschnitt | Schlüssel | Bedeutung |
+|---|---|---|
+| `[server]` | `port` | Port der Web-App (Standard `8765`) |
+| | `token` | Geheimer Zugangs-Token. Auf `""` setzen, dann wird beim Start ein neuer erzeugt (alle Handys müssen sich neu anmelden). |
+| | `public_url` | Adresse für den Link in der Push-Nachricht, z. B. Tailscale-Adresse. Leer = WLAN-IP des PCs. |
+| `[ntfy]` | `enabled`, `server`, `topic` | Push-Nachrichten an/aus, Server, Topic |
+| `[ready_check]` | `auto_accept` | `true` = Matches automatisch annehmen |
+| | `auto_accept_delay` | Sekunden bis zum automatischen Annehmen |
+| `[champ_select]` | `favorites` | Champions, die oben im Raster stehen, z. B. `["Ahri", "Miss Fortune", "Kai'Sa"]` |
+| `[lcu]` | `lockfile` | Pfad zur `lockfile` des Clients. Wird sie nicht gefunden, liest LoLQPop die Zugangsdaten aus dem laufenden `LeagueClientUx.exe`. |
+
+Nach Änderungen LoLQPop neu starten (Konsole schließen, `start.bat` erneut öffnen).
+
+## Bedienung
+
+- **Ready-Check:** großer grüner Button „Annehmen“, darunter „Ablehnen“. Der Ring zeigt die verbleibende Zeit.
+- **Champion-Auswahl:**
+  - Oben stehen Phase, wer gerade dran ist, und der Timer; darunter beide Teams (dein Slot ist hervorgehoben, wer gerade wählt, hat einen goldenen Rahmen) und die Banns.
+  - **Antippen = hovern**, also auswählen, ohne festzulegen. Bevor du dran bist, setzt das deine Pick-Absicht.
+  - **„Lock-in“** bzw. **„Bannen“** unten rechts legt fest.
+  - Die zwei Symbole unten links sind deine **Beschwörerzauber**. Antippen und Zauber wählen; wählst du den Zauber aus dem anderen Slot, werden beide getauscht.
+  - **„✓ verfügbar“** blendet nicht wählbare Champions aus (bereits gewählt, gebannt oder nicht im Besitz).
+- Fehler (z. B. „Du bist gerade nicht an der Reihe“, Client nicht gestartet, Verbindung zum PC weg) erscheinen als rote Meldung. Die Verbindung wird automatisch wiederhergestellt, auch nach einem Neustart des League-Clients.
+
+## Zugriff von unterwegs (optional)
+
+Die Web-App ist absichtlich nur im eigenen Netz erreichbar. **Gib den Port nicht im Router frei.** Für den Zugriff von unterwegs eignet sich ein privates VPN:
+
+### Tailscale
+
+1. [Tailscale](https://tailscale.com/download) auf PC und Handy installieren und mit demselben Konto anmelden.
+2. Die Tailscale-IP des PCs ablesen (Tailscale-Symbol in der Taskleiste, beginnt mit `100.`).
+3. In der `config.toml` setzen: `public_url = "http://100.x.y.z:8765"`. Dann führt der Link in der Push-Nachricht über Tailscale.
+4. Firewall-Regel um das Tailscale-Netz erweitern (PowerShell als Administrator):
+
+   ```powershell
+   Set-NetFirewallRule -DisplayName "LoLQPop" -RemoteAddress LocalSubnet,100.64.0.0/10
+   ```
+
+5. Auf dem Handy einmal `http://100.x.y.z:8765/?token=<dein Token>` öffnen. Die Anmeldung gilt pro Adresse, also für Tailscale-IP und WLAN-IP jeweils einmal.
+
+ZeroTier funktioniert genauso: die ZeroTier-IP des PCs bei `public_url` eintragen und das ZeroTier-Netz in der Firewall-Regel ergänzen.
+
+## Demo ohne echtes Match
+
+Zum Ausprobieren der Oberfläche:
+
+```powershell
+.\.venv\Scripts\python.exe tools\demo.py
+```
+
+Die Demo simuliert einen Ready-Check und eine Ranked-Draft-Auswahl mit Bots. Läuft der League-Client, kommen Champion-Namen und Icons von dort. Sie läuft nur auf `127.0.0.1`, ist also nur am PC selbst erreichbar.
+
+## Entwicklung
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+.\.venv\Scripts\python.exe -m pytest
+```
+
+Die Tests laufen mit nachgebauten API-Antworten, ohne laufenden Client.
+
+### Aufbau
+
+```
+lolqpop/
+  __main__.py        Start, Konsolenausgabe, QR-Code
+  config.py          config.toml laden und prüfen
+  controller.py      verbindet LCU, Events und Features
+  game_data.py       Champion- und Zauberdaten
+  lcu/
+    discovery.py     lockfile / Prozess-Kommandozeile auslesen
+    connection.py    REST + WebSocket zum Client, Reconnect
+    events.py        WAMP-Events und Event-Bus
+  features/
+    base.py          Basisklasse Feature
+    gameflow.py      Client-Phase, Warteschlange
+    ready_check.py   Ready-Check, Push, Auto-Accept
+    champ_select.py  Champion-Auswahl
+  notify/ntfy.py     Push-Nachrichten
+  web/
+    app.py           FastAPI: Seiten, API, Icon-Proxy, WebSocket
+    auth.py          Token/Cookie-Schutz
+    hub.py           Live-Status an alle Browser
+    static/          Frontend (HTML/CSS/JS, PWA)
+tests/               pytest mit Fake-LCU
+tools/               demo.py, make_icons.py
+```
+
+### Eine neue Funktion ergänzen
+
+Jede Funktion ist ein `Feature` in `lolqpop/features/`:
+
+1. Klasse von `Feature` ableiten, `name` und `subscriptions` (LCU-URIs) setzen.
+2. `on_connect`, `on_event` und `state()` implementieren. Aktionen aus der Web-App sind Methoden `action_<name>(payload)`.
+3. Die Klasse in `FEATURES` in `lolqpop/features/__init__.py` eintragen.
+
+Der Status erscheint automatisch unter `features.<name>` im WebSocket. Aktionen sendet das Frontend mit `send("<name>", "<aktion>", {...})`.
+
+Geplante Erweiterungen, die so dazukommen: Runenseiten wählen/erstellen (`/lol-perks/v1/...`), automatische Vorauswahl je Position („wenn Mid: banne X, hovere Y“, als Feature, das auf die Champ-Select-Session reagiert), Skin-Auswahl, Lobby-Chat.
