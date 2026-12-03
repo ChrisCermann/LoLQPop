@@ -31,5 +31,12 @@ if errorlevel 1 (
     exit /b 1
 )
 
-".venv\Scripts\python.exe" -m lolqpop
-pause
+rem Background mode with tray icon. For a console window: start.bat --console
+if /i "%~1"=="--console" (
+    ".venv\Scripts\python.exe" run_lolqpop.py --console
+    pause
+) else (
+    start "" ".venv\Scripts\pythonw.exe" run_lolqpop.py
+    echo LoLQPop laeuft jetzt im Hintergrund ^(Symbol unten rechts neben der Uhr^).
+    timeout /t 4 >nul
+)

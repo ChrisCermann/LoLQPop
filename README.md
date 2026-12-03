@@ -32,18 +32,39 @@ Updates: neue `LoLQPop.exe` herunterladen und die alte im selben Ordner ersetzen
 2. Repo herunterladen (grüner Button **Code → Download ZIP**, entpacken) oder `git clone https://github.com/ChrisCermann/LoLQPop.git`.
 3. **`start.bat` doppelklicken.** Beim ersten Start wird eine virtuelle Umgebung (`.venv`) angelegt, und die Pakete werden installiert. Das dauert etwa eine Minute.
 
-Nach dem Start (egal ob `.exe` oder `start.bat`) zeigt das Fenster:
+Beim ersten Start entsteht die Datei `config.toml` mit einem zufälligen Token und ntfy-Topic. Außerdem öffnet sich im Browser am PC die Seite **„Handy verbinden“** mit QR-Code, ntfy-Topic und dem Schalter für den Autostart.
 
-- die **Adresse der Web-App** (z. B. `http://192.168.178.20:8765`),
-- einen **QR-Code** mit Link inklusive Zugangs-Token,
-- dein **ntfy-Topic**.
+## Läuft im Hintergrund
 
-Beim ersten Start entsteht die Datei `config.toml` mit einem zufälligen Token und ntfy-Topic.
+LoLQPop hat kein Fenster. Es sitzt als **Symbol unten rechts neben der Uhr** (ggf. unter dem Pfeil **^**):
+
+- **grau**: wartet auf League of Legends
+- **gelb**: verbindet sich gerade
+- **grün**: verbunden
+- **rot**: Match gefunden
+
+Ein **Doppelklick** auf das Symbol zeigt den QR-Code erneut an. Per **Rechtsklick** erreichst du:
+
+- **Handy verbinden (QR-Code anzeigen)**, z. B. für ein neues Handy
+- **Mit Windows starten**: an/aus, dazu unten mehr
+- **Einstellungen öffnen** (`config.toml`), **Logdatei öffnen**
+- **Neu starten**, nötig nach Änderungen an den Einstellungen
+- **Beenden**
+
+Startest du LoLQPop ein zweites Mal, öffnet sich statt einer zweiten Instanz der QR-Code der laufenden.
+
+### Automatisch starten
+
+Mit **„Mit Windows starten“** (Tray-Menü oder QR-Seite) startet LoLQPop bei jeder Anmeldung unsichtbar im Hintergrund. Es wartet dann, bis du League öffnest, und verbindet sich automatisch, auch nach jedem Neustart des Clients. Im Leerlauf prüft es nur alle paar Sekunden, ob League läuft, und braucht praktisch keine Leistung.
+
+Technisch ist das ein Eintrag unter `HKEY_CURRENT_USER\...\CurrentVersion\Run` und braucht keine Adminrechte. Verschiebst du die `LoLQPop.exe`, schalte den Autostart einmal aus und wieder ein.
+
+Zur Fehlersuche gibt es den Konsolenmodus: `LoLQPop.exe --console` bzw. `start.bat --console`.
 
 ## Handy verbinden
 
 1. Handy ins **selbe WLAN** wie den PC bringen.
-2. **QR-Code aus der Konsole scannen.** Der Link enthält den Token einmalig. Danach merkt sich der Browser die Anmeldung als Cookie, und der Token verschwindet aus der Adresszeile.
+2. **QR-Code scannen.** Er erscheint beim ersten Start automatisch, danach jederzeit per Doppelklick auf das Tray-Symbol. Der Link enthält den Token einmalig. Danach merkt sich der Browser die Anmeldung als Cookie, und der Token verschwindet aus der Adresszeile. Pro Gerät ist das nur einmal nötig.
 3. **Als App installieren**:
    - Android/Chrome: Menü ⋮ → „App installieren“ bzw. „Zum Startbildschirm hinzufügen“
    - iPhone/Safari: Teilen-Symbol → „Zum Home-Bildschirm“
@@ -52,7 +73,7 @@ Falls der QR-Code nicht klappt: Adresse ohne Token öffnen und den Token aus der
 
 ### Firewall-Freigabe (falls das Handy den PC nicht erreicht)
 
-Beim ersten Start fragt Windows eventuell, ob Python im Netzwerk erreichbar sein darf. Dort **nur „Private Netzwerke“** erlauben.
+Beim ersten Start fragt Windows eventuell, ob LoLQPop (bzw. Python) im Netzwerk erreichbar sein darf. Dort **nur „Private Netzwerke“** erlauben.
 
 Kommt keine Abfrage und das Handy erreicht den PC trotzdem nicht, kannst du die Regel selbst anlegen. Dazu **PowerShell als Administrator** öffnen. Die Regel gilt nur für dein lokales Netz und nur für private Netzwerkprofile:
 
@@ -73,7 +94,7 @@ Wichtig: Dein WLAN muss in Windows als **privates Netzwerk** eingestuft sein (Ei
 [ntfy](https://ntfy.sh) ist ein kostenloser Push-Dienst ohne Konto.
 
 1. App **ntfy** installieren ([Android/Play Store](https://play.google.com/store/apps/details?id=io.heckel.ntfy), [F-Droid](https://f-droid.org/packages/io.heckel.ntfy/), [iOS/App Store](https://apps.apple.com/app/ntfy/id1625396347)).
-2. In der App auf **„+“ / „Thema abonnieren“** tippen und das **Topic aus der Konsole** eintragen (z. B. `lolqpop-3f9a1c2b7d4e6f80`). Server: `ntfy.sh`.
+2. In der App auf **„+“ / „Thema abonnieren“** tippen und das **Topic von der Seite „Handy verbinden“** eintragen (z. B. `lolqpop-3f9a1c2b7d4e6f80`). Server: `ntfy.sh`.
 3. Fertig. Bei jedem gefundenen Match kommt eine Nachricht mit hoher Priorität. Ein Tipp darauf öffnet die Web-App.
 
 Hinweise:
@@ -95,7 +116,7 @@ Hinweise:
 | `[champ_select]` | `favorites` | Champions, die oben im Raster stehen, z. B. `["Ahri", "Miss Fortune", "Kai'Sa"]` |
 | `[lcu]` | `lockfile` | Pfad zur `lockfile` des Clients. Wird sie nicht gefunden, liest LoLQPop die Zugangsdaten aus dem laufenden `LeagueClientUx.exe`. |
 
-Die Datei liegt neben der `LoLQPop.exe` bzw. im Projektordner. Nach Änderungen LoLQPop neu starten (Fenster schließen, wieder öffnen).
+Die Datei liegt neben der `LoLQPop.exe` bzw. im Projektordner. Nach Änderungen im Tray-Menü **„Neu starten“** wählen.
 
 ## Bedienung
 
@@ -164,7 +185,10 @@ git push origin v1.0.1
 
 ```
 lolqpop/
-  __main__.py        Start, Konsolenausgabe, QR-Code
+  __main__.py        Start: Hintergrundmodus oder --console
+  tray.py            Tray-Symbol mit Menü und Status
+  runtime.py         Logdatei, Einzelinstanz, Server-Thread
+  autostart.py       Eintrag „Mit Windows starten“
   config.py          config.toml laden und prüfen
   controller.py      verbindet LCU, Events und Features
   game_data.py       Champion- und Zauberdaten
@@ -182,6 +206,7 @@ lolqpop/
     app.py           FastAPI: Seiten, API, Icon-Proxy, WebSocket
     auth.py          Token/Cookie-Schutz
     hub.py           Live-Status an alle Browser
+    pair.py          Seite „Handy verbinden“ (nur am PC)
     static/          Frontend (HTML/CSS/JS, PWA)
 tests/               pytest mit Fake-LCU
 tools/               demo.py, make_icons.py, build_exe.py

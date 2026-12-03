@@ -1,4 +1,8 @@
-"""Start LoLQPop: python -m lolqpop"""
+"""Start LoLQPop.
+
+    python -m lolqpop            background mode with tray icon (default)
+    python -m lolqpop --console  console window with QR code (for debugging)
+"""
 
 from __future__ import annotations
 
@@ -6,17 +10,25 @@ import io
 import logging
 import socket
 import sys
+import webbrowser
 
 import qrcode
 import uvicorn
 
 from . import __version__
-from .config import CONFIG_PATH, FROZEN, ConfigError, ensure_config_file, load_config
+from .autostart import Autostart
+from .config import CONFIG_PATH, FROZEN, Config, ConfigError, ensure_config_file, load_config
 from .controller import Controller
 from .features import FEATURES
 from .lcu import EventBus, LcuConnection
 from .notify import NtfyNotifier
+from .runtime import LOG_PATH, ServerThread, SingleInstance, message_box, port_available, setup_logging
 from .web import create_app
+from .web.pair import PairingInfo
+
+log = logging.getLogger("lolqpop")
+
+REPO_URL = "https://github.com/ChrisCermann/LoLQPop"
 
 
 def detect_lan_ip() -> str:
@@ -37,10 +49,7 @@ def print_qr(data: str) -> None:
     print(out.getvalue())
 
 
-REPO_URL = "https://github.com/ChrisCermann/LoLQPop"
-
-
-def build_controller(config, click_url: str) -> Controller:
+def build_controller(config: Config, click_url: str) -> Controller:
     bus = EventBus()
     lcu = LcuConnection(config.lcu.lockfile, bus)
     controller = Controller(config, lcu, bus, NtfyNotifier(config.ntfy, click_url))
@@ -49,10 +58,71 @@ def build_controller(config, click_url: str) -> Controller:
     return controller
 
 
-def main() -> int:
+def app_urls(config: Config) -> tuple[str, str]:
+    """(base URL for the phone, login URL with token)."""
+    base_url = config.server.public_url or f"http://{detect_lan_ip()}:{config.server.port}"
+    return base_url, f"{base_url}/?token={config.server.token}"
+
+
+def pairing_info(config: Config, login_url: str, autostart: Autostart) -> PairingInfo:
+    return PairingInfo(login_url, autostart, config.ntfy.topic if config.ntfy.enabled else "")
+
+
+def run_background() -> int:
+    """Default: no console, tray icon, web server in a thread."""
+    from .tray import TrayApp  # needs pystray/Pillow, only in this mode
+
+    setup_logging(console=False)
+    instance = SingleInstance()
+    created = ensure_config_file()
+    try:
+        config = load_config()
+    except ConfigError as exc:
+        message_box(f"Fehler in der Konfiguration:\n{exc}\n\nDatei: {CONFIG_PATH}", error=True)
+        return 1
+
+    port = config.server.port
+    pair_url = f"http://127.0.0.1:{port}/pair"
+    if instance.already_running:
+        # second start (e.g. double click on the exe): show the QR code of the running instance
+        webbrowser.open(pair_url)
+        return 0
+
+    if not port_available(config.server.host, port):
+        message_box(
+            f"Port {port} ist schon belegt.\n\nLäuft LoLQPop schon (z. B. mit --console)? "
+            f"Sonst in der config.toml unter [server] einen anderen port eintragen.\n\nDatei: {CONFIG_PATH}",
+            error=True,
+        )
+        return 1
+
+    base_url, login_url = app_urls(config)
+    controller = build_controller(config, base_url + "/")
+    autostart = Autostart()
+    app = create_app(controller, pairing=pairing_info(config, login_url, autostart))
+    server = ServerThread(app, config.server.host, port)
+    if not server.start():
+        message_box(f"Der Server konnte nicht starten. Details in:\n{LOG_PATH}", error=True)
+        return 1
+
+    log.info("LoLQPop %s running in background, web app at %s", __version__, base_url)
+    if created:
+        webbrowser.open(pair_url + "?first=1")
+    TrayApp(controller, server, instance, autostart, pair_url).run()
+    return 0
+
+
+def run_console() -> int:
+    """Classic mode with a console window, useful for debugging."""
+    if sys.stdout is None:  # windowed exe: open a console window ourselves
+        import ctypes
+
+        ctypes.windll.kernel32.AllocConsole()
+        sys.stdout = sys.stderr = open("CONOUT$", "w", encoding="utf-8")
+        sys.stdin = open("CONIN$", encoding="utf-8")
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)-7s %(name)s: %(message)s", datefmt="%H:%M:%S")
+    setup_logging(console=True)
 
     created = ensure_config_file()
     try:
@@ -62,8 +132,7 @@ def main() -> int:
         return 1
 
     port = config.server.port
-    base_url = config.server.public_url or f"http://{detect_lan_ip()}:{port}"
-    login_url = f"{base_url}/?token={config.server.token}"
+    base_url, login_url = app_urls(config)
 
     print(f"\n=== LoLQPop {__version__} ===")
     if created:
@@ -74,31 +143,38 @@ def main() -> int:
     if config.ntfy.enabled:
         print(f"ntfy-Topic: {config.ntfy.topic}  (in der ntfy-App abonnieren, Server {config.ntfy.server})")
     print(f"Auto-Accept: {'an' if config.ready_check.auto_accept else 'aus'}")
+    print(f"QR-Code am PC: http://127.0.0.1:{port}/pair")
     print(f"Handy erreicht den PC nicht? Firewall-Freigabe siehe Anleitung: {REPO_URL}")
     print("Beenden: Fenster schließen oder Strg+C.\n")
 
     controller = build_controller(config, base_url + "/")
-    app = create_app(controller)
-    try:
-        uvicorn.run(app, host=config.server.host, port=port, log_level="warning")
-    except OSError as exc:
-        print(f"Server konnte nicht starten (Port {port} belegt?): {exc}")
-        return 1
+    app = create_app(controller, pairing=pairing_info(config, login_url, Autostart()))
+    uvicorn.run(app, host=config.server.host, port=port, log_config=None, log_level="warning")
     return 0
 
 
+def main(argv: list[str] | None = None) -> int:
+    args = sys.argv[1:] if argv is None else argv
+    return run_console() if "--console" in args else run_background()
+
+
 def run() -> None:
-    """Entry point; keeps the console window open on errors when started as exe."""
+    """Entry point; keeps a console window open on errors."""
+    console = "--console" in sys.argv[1:]
     try:
         code = main()
     except KeyboardInterrupt:
         code = 0
     except SystemExit as exc:  # uvicorn exits like this, e.g. when the port is in use
         code = exc.code if isinstance(exc.code, int) else 1
-    except Exception:
-        logging.exception("Unerwarteter Fehler")
+    except Exception as exc:
+        logging.getLogger("lolqpop").exception("Unexpected error")
+        if console:
+            print(f"Unerwarteter Fehler: {exc}")
+        else:
+            message_box(f"Unerwarteter Fehler: {exc}\n\nDetails in:\n{LOG_PATH}", error=True)
         code = 1
-    if FROZEN and code:
+    if FROZEN and console and code:
         input("\nEnter drücken zum Beenden …")
     sys.exit(code)
 

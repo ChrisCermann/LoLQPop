@@ -21,7 +21,7 @@ def main() -> None:
             str(ROOT / "run_lolqpop.py"),
             "--name=LoLQPop",
             "--onefile",
-            "--console",
+            "--windowed",  # background app with tray icon, no console window
             "--noconfirm",
             "--clean",
             f"--icon={icon}",
@@ -33,6 +33,7 @@ def main() -> None:
             # uvicorn and websockets load their protocol implementations dynamically
             "--collect-submodules=uvicorn",
             "--collect-submodules=websockets",
+            "--collect-submodules=pystray",
         ]
     )
 

@@ -19,17 +19,20 @@ from ..controller import Controller
 from ..lcu import LcuError
 from .auth import COOKIE_MAX_AGE, COOKIE_NAME, login_page, same_origin, token_valid
 from .hub import Hub
+from .pair import PairingInfo, is_local_request, pair_page
 
 log = logging.getLogger(__name__)
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 ASSET_PREFIX = "/lol-game-data/assets/"
 ASSET_CACHE_SIZE = 600
-# Paths reachable without the token (login itself)
-PUBLIC_PATHS = {"/login"}
+# Paths reachable without the token (login itself, pairing page has its own local-only check)
+PUBLIC_PATHS = {"/login", "/pair", "/pair/autostart"}
 
 
-def create_app(controller: Controller, start_controller: bool = True) -> FastAPI:
+def create_app(
+    controller: Controller, start_controller: bool = True, pairing: PairingInfo | None = None
+) -> FastAPI:
     config = controller.config
     token = config.server.token
     hub = Hub(controller)
@@ -78,6 +81,41 @@ def create_app(controller: Controller, start_controller: bool = True) -> FastAPI
         response = RedirectResponse("/", status_code=303)
         set_auth_cookie(response)
         return response
+
+    def local_only(request: Request) -> Response | None:
+        if pairing is None:
+            return JSONResponse({"error": "Nicht verfügbar."}, status_code=404)
+        host = request.client.host if request.client else None
+        if not is_local_request(host, request.headers.get("host")):
+            return JSONResponse({"error": "Nur am PC selbst erreichbar."}, status_code=403)
+        return None
+
+    @app.get("/pair")
+    async def pair(request: Request, first: int = 0, msg: str = ""):
+        denied = local_only(request)
+        if denied:
+            return denied
+        return HTMLResponse(pair_page(pairing, first_start=bool(first), message=msg), headers={"Cache-Control": "no-store"})
+
+    @app.post("/pair/autostart")
+    async def pair_autostart(request: Request):
+        denied = local_only(request)
+        if denied:
+            return denied
+        # a foreign website could submit a form to localhost, so check the origin
+        if not same_origin(request.headers.get("origin"), request.headers.get("host")):
+            return JSONResponse({"error": "Ungültige Herkunft."}, status_code=403)
+        if pairing.autostart is None:
+            return JSONResponse({"error": "Autostart nicht verfügbar."}, status_code=404)
+        form = parse_qs((await request.body()).decode("utf-8", "replace"))
+        enabled = (form.get("enabled") or ["0"])[0] == "1"
+        try:
+            pairing.autostart.set_enabled(enabled)
+            msg = "Autostart eingeschaltet." if enabled else "Autostart ausgeschaltet."
+        except OSError as exc:
+            log.warning("Autostart change failed: %s", exc)
+            msg = "Autostart konnte nicht geändert werden."
+        return RedirectResponse(f"/pair?msg={msg}", status_code=303)
 
     @app.get("/")
     async def index():
