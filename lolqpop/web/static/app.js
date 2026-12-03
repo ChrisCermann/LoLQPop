@@ -78,6 +78,8 @@ const app = {
   nextId: 1,
   pending: new Map(),
   lastReadyActive: false,
+  tab: "pick", // champ select tab: pick | teams | runes
+  runesOpen: false, // rune view outside of champ select
 };
 
 // --- WebSocket ------------------------------------------------------------
@@ -192,6 +194,10 @@ function render() {
   } else if (f.champ_select && f.champ_select.active) {
     renderChamp(f.champ_select);
     show("view-champ");
+    if (app.tab === "runes") window.runesUI && runesUI.mount($("tab-runes"));
+  } else if (app.runesOpen) {
+    show("view-runes");
+    window.runesUI && runesUI.mount($("runes-home"));
   } else {
     const [icon, title, text] = IDLE_TEXT[flow.phase] || ["🎮", GAMEFLOW_LABELS[flow.phase] || "Verbunden", ""];
     $("idle-icon").textContent = icon;
@@ -204,6 +210,7 @@ function render() {
   if (readyActive && !app.lastReadyActive && navigator.vibrate) navigator.vibrate([300, 150, 300]);
   app.lastReadyActive = readyActive;
 
+  if (window.runesUI) runesUI.update();
   tick();
 }
 
@@ -233,6 +240,53 @@ function slotHtml(p) {
   const name = p.is_me ? "Du" : champ ? champ.name : p.name || "";
   return `<div class="slot${p.acting ? " acting" : ""}${p.is_me ? " me" : ""}">${img}
     <div class="meta"><span class="pos">${pos}</span><span class="nm">${escapeHtml(name)}</span></div></div>`;
+}
+
+// --- team overview tab ------------------------------------------------------
+
+function overviewCard(p, ally, cs) {
+  const champ = p.champion_id ? app.champsById.get(p.champion_id) : null;
+  const pos = POSITIONS[p.position] || "";
+  let status = "";
+  if (p.locked) status = "Gelockt";
+  else if (p.acting) status = "Wählt gerade …";
+  else if (p.champion_id && p.intent) status = "Absicht";
+  else if (p.champion_id) status = "Hover";
+  const icon = p.champion_id
+    ? `<img class="ov-champ${p.locked ? "" : " ov-soft"}" src="${champIcon(p.champion_id)}" alt="">`
+    : `<div class="ov-champ ov-empty">?</div>`;
+  const spells = ally
+    ? [p.spell1_id, p.spell2_id]
+        .map((id) => app.spellsById.get(id))
+        .filter(Boolean)
+        .map((sp) => `<img src="${asset(sp.icon)}" alt="">`)
+        .join("")
+    : "";
+  const who = p.is_me ? "Du" : p.name || (ally ? "Mitspieler" : "Gegner");
+  return `<div class="ov-card${p.acting ? " acting" : ""}${p.is_me ? " me" : ""}">${icon}
+    <div class="ov-meta">
+      <div class="ov-champ-name">${escapeHtml(champ ? champ.name : "–")}</div>
+      <div class="ov-sub">${escapeHtml([pos, who].filter(Boolean).join(" · "))}</div>
+      <div class="ov-status">${status}</div>
+    </div>
+    <div class="ov-spells">${spells}</div></div>`;
+}
+
+function renderOverview(cs) {
+  setHtml($("overview-ally"), cs.my_team.map((p) => overviewCard(p, true, cs)).join(""));
+  setHtml($("overview-enemy"), cs.their_team.map((p) => overviewCard(p, false, cs)).join(""));
+  const bans = (ids, cls) => ids.map((id) => `<img class="${cls}" src="${champIcon(id)}" alt="">`).join("");
+  setHtml(
+    $("overview-bans"),
+    `<div class="ob-row">${bans(cs.bans.ally, "ally")}</div><span>Banns</span><div class="ob-row right">${bans(cs.bans.enemy, "enemy")}</div>`
+  );
+}
+
+function setTab(tab) {
+  app.tab = tab;
+  for (const btn of document.querySelectorAll(".tab")) btn.classList.toggle("active", btn.dataset.tab === tab);
+  for (const name of ["pick", "teams", "runes"]) $("tab-" + name).classList.toggle("hidden", name !== tab);
+  render();
 }
 
 function escapeHtml(text) {
@@ -274,6 +328,7 @@ function renderChamp(cs) {
   setHtml($("team-enemy"), cs.their_team.map(slotHtml).join(""));
   setHtml($("bans-ally"), cs.bans.ally.map((id) => `<img src="${champIcon(id)}" alt="">`).join(""));
   setHtml($("bans-enemy"), cs.bans.enemy.map((id) => `<img src="${champIcon(id)}" alt="">`).join(""));
+  renderOverview(cs);
 
   // Selection: reset the local choice when the action changes, otherwise follow the server
   const actionKey = action ? action.id : me.can_set_intent ? "intent" : null;
@@ -478,6 +533,15 @@ function tick() {
 // --- wiring -----------------------------------------------------------------
 
 $("btn-accept").addEventListener("click", () => send("ready_check", "accept"));
+for (const btn of document.querySelectorAll(".tab")) btn.addEventListener("click", () => setTab(btn.dataset.tab));
+$("btn-open-runes").addEventListener("click", () => {
+  app.runesOpen = true;
+  render();
+});
+$("btn-runes-back").addEventListener("click", () => {
+  app.runesOpen = false;
+  render();
+});
 $("btn-decline").addEventListener("click", () => send("ready_check", "decline"));
 $("btn-lock").addEventListener("click", async () => {
   const btn = $("btn-lock");

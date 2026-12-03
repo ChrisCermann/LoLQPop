@@ -127,6 +127,13 @@ Die Datei liegt neben der `LoLQPop.exe` bzw. im Projektordner. Nach Änderungen 
   - **„Lock-in“** bzw. **„Bannen“** unten rechts legt fest.
   - Die zwei Symbole unten links sind deine **Beschwörerzauber**. Antippen und Zauber wählen; wählst du den Zauber aus dem anderen Slot, werden beide getauscht.
   - **„✓ verfügbar“** blendet nicht wählbare Champions aus (bereits gewählt, gebannt oder nicht im Besitz).
+  - Oben gibt es drei Reiter: **Auswahl**, **Teams** und **Runen**.
+- **Teams:** beide Teams groß mit Champion, Position, Spielername und Beschwörerzaubern deines Teams, dazu Status („Gelockt“, „Wählt gerade …“) und alle Banns. Gegnerische Champions erscheinen erst nach deren Lock-in; ihre Hovers zeigt League auch im Client nicht.
+- **Runen** (in der Champion-Auswahl oder über „Runen bearbeiten“ auf dem Startbildschirm der App):
+  - **Seite antippen** macht sie zur aktiven Seite.
+  - **Empfohlen für …:** Riots Runen-Empfehlungen für deinen Champion und deine Position. **„Übernehmen“** speichert sie in eine Seite namens „LoLQPop“ und aktiviert sie; **„Anpassen“** öffnet sie vorher im Editor.
+  - Gibt es noch keine Seite „LoLQPop“ und sind alle Seiten belegt, fragt die App, ob die aktive Seite überschrieben werden soll.
+  - **Editor:** Haupt- und Nebenpfad, Schlüsselrune, Runen pro Reihe (im Nebenpfad zwei aus verschiedenen Reihen) und die drei Werte. Ungültige Kombinationen werden vor dem Speichern erkannt.
 - Fehler (z. B. „Du bist gerade nicht an der Reihe“, Client nicht gestartet, Verbindung zum PC weg) erscheinen als rote Meldung. Die Verbindung wird automatisch wiederhergestellt, auch nach einem Neustart des League-Clients.
 
 ## Zugriff von unterwegs (optional)
@@ -201,13 +208,14 @@ lolqpop/
     gameflow.py      Client-Phase, Warteschlange
     ready_check.py   Ready-Check, Push, Auto-Accept
     champ_select.py  Champion-Auswahl
+    runes.py         Runenseiten, Empfehlungen, Editor
   notify/ntfy.py     Push-Nachrichten
   web/
     app.py           FastAPI: Seiten, API, Icon-Proxy, WebSocket
     auth.py          Token/Cookie-Schutz
     hub.py           Live-Status an alle Browser
     pair.py          Seite „Handy verbinden“ (nur am PC)
-    static/          Frontend (HTML/CSS/JS, PWA)
+    static/          Frontend (HTML/CSS/JS, PWA), runes.js = Runen-Oberfläche
 tests/               pytest mit Fake-LCU
 tools/               demo.py, make_icons.py, build_exe.py
 ```
@@ -222,7 +230,7 @@ Jede Funktion ist ein `Feature` in `lolqpop/features/`:
 
 Der Status erscheint automatisch unter `features.<name>` im WebSocket. Aktionen sendet das Frontend mit `send("<name>", "<aktion>", {...})`.
 
-Geplante Erweiterungen, die so dazukommen: Runenseiten wählen/erstellen (`/lol-perks/v1/...`), automatische Vorauswahl je Position („wenn Mid: banne X, hovere Y“, als Feature, das auf die Champ-Select-Session reagiert), Skin-Auswahl, Lobby-Chat.
+Geplante Erweiterungen, die so dazukommen: automatische Vorauswahl je Position („wenn Mid: banne X, hovere Y“, als Feature, das auf die Champ-Select-Session reagiert), Skin-Auswahl, Lobby-Chat.
 
 ---
 

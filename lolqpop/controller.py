@@ -89,8 +89,8 @@ class Controller:
         if feature is None:
             return {"ok": False, "error": f"Unbekannte Funktion: {feature_name}"}
         try:
-            await feature.handle_action(action, payload)
-            return {"ok": True}
+            data = await feature.handle_action(action, payload)
+            return {"ok": True} if data is None else {"ok": True, "data": data}
         except ActionError as exc:
             log.info("Action %s.%s rejected: %s", feature_name, action, exc)
             return {"ok": False, "error": str(exc)}

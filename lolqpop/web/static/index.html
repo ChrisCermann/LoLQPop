@@ -39,6 +39,16 @@
     <div id="idle-icon" class="big-icon">🎮</div>
     <h2 id="idle-title">Bereit</h2>
     <p id="idle-text" class="muted"></p>
+    <button id="btn-open-runes" class="btn btn-secondary idle-btn" type="button">Runen bearbeiten</button>
+  </section>
+
+  <!-- Runes outside of champ select -->
+  <section id="view-runes" class="view hidden">
+    <div class="view-head">
+      <button id="btn-runes-back" class="back-btn" type="button">‹ Zurück</button>
+      <h2>Runen</h2>
+    </div>
+    <div id="runes-home"></div>
   </section>
 
   <!-- Ready check -->
@@ -67,8 +77,14 @@
         <div id="cs-time" class="cs-time">0</div>
       </div>
       <div class="timebar"><div id="cs-timebar" class="timebar-fill"></div></div>
+      <nav class="tabs" role="tablist">
+        <button class="tab active" type="button" data-tab="pick">Auswahl</button>
+        <button class="tab" type="button" data-tab="teams">Teams</button>
+        <button class="tab" type="button" data-tab="runes">Runen</button>
+      </nav>
     </div>
 
+    <div id="tab-pick" class="tab-panel">
     <div class="teams">
       <div id="team-ally" class="team"></div>
       <div id="team-enemy" class="team enemy"></div>
@@ -87,6 +103,19 @@
     </div>
     <div id="grid" class="grid"></div>
     </div>
+    </div>
+
+    <!-- Large overview of both teams -->
+    <div id="tab-teams" class="tab-panel hidden">
+      <h3 class="team-title ally">Dein Team</h3>
+      <div id="overview-ally" class="overview"></div>
+      <div id="overview-bans" class="overview-bans"></div>
+      <h3 class="team-title enemy">Gegner</h3>
+      <div id="overview-enemy" class="overview"></div>
+      <p class="muted small">Gegnerische Champions erscheinen, sobald sie gelockt sind.</p>
+    </div>
+
+    <div id="tab-runes" class="tab-panel hidden"></div>
 
     <div class="dock">
       <button id="spell1" class="spell-btn" type="button" aria-label="Zauber 1"></button>
@@ -110,6 +139,38 @@
 
   <div id="toast" class="toast hidden" role="alert"></div>
 
+  <!-- Rune panel: moved between champ select tab and the runes view -->
+  <div id="runes-panel" class="runes-panel">
+    <div class="runes-section">
+      <div class="section-title">Runenseite wählen</div>
+      <div id="rune-pages" class="rune-pages"></div>
+    </div>
+    <div id="rune-recs" class="runes-section hidden">
+      <div class="section-title" id="rune-recs-title">Empfohlen</div>
+      <div id="rune-recs-list" class="rune-recs"></div>
+    </div>
+    <div class="runes-actions">
+      <button id="btn-rune-edit" class="btn btn-secondary" type="button">Aktive Seite bearbeiten</button>
+      <button id="btn-rune-new" class="btn btn-secondary" type="button">Neue Seite zusammenstellen</button>
+    </div>
+    <div id="rune-editor" class="rune-editor hidden">
+      <div class="section-title" id="rune-editor-title">Seite bearbeiten</div>
+      <div class="editor-label">Hauptpfad</div>
+      <div id="ed-primary" class="style-row"></div>
+      <div id="ed-primary-slots"></div>
+      <div class="editor-label">Nebenpfad <span class="muted">(2 Runen aus verschiedenen Reihen)</span></div>
+      <div id="ed-sub" class="style-row"></div>
+      <div id="ed-sub-slots"></div>
+      <div class="editor-label">Werte</div>
+      <div id="ed-shards"></div>
+      <div class="editor-buttons">
+        <button id="btn-rune-cancel" class="btn btn-secondary" type="button">Abbrechen</button>
+        <button id="btn-rune-save" class="btn btn-save" type="button">Speichern</button>
+      </div>
+    </div>
+  </div>
+
   <script src="/static/app.js"></script>
+  <script src="/static/runes.js"></script>
 </body>
 </html>

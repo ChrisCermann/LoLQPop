@@ -215,3 +215,87 @@ button { font: inherit; color: inherit; cursor: pointer; }
   box-shadow: 0 8px 24px rgba(0, 0, 0, .5);
 }
 .toast.info { background: #10261a; border-color: var(--green); color: #c9f7d9; }
+
+/* --- tabs (champ select) --- */
+.tabs { display: flex; gap: 6px; margin-top: 8px; }
+.tab {
+  flex: 1; padding: 9px 0; border-radius: 10px; border: 1px solid var(--line);
+  background: var(--panel); color: var(--muted); font-size: 15px; font-weight: 700;
+}
+.tab.active { color: var(--gold-hi); border-color: var(--gold); background: var(--panel-2); }
+.small { font-size: 13px; }
+
+/* --- team overview --- */
+#tab-teams { padding: 6px 10px 10px; }
+.team-title { margin: 10px 2px 6px; font-size: 14px; text-transform: uppercase; letter-spacing: .06em; }
+.team-title.ally { color: var(--ally); }
+.team-title.enemy { color: var(--enemy); }
+.overview { display: flex; flex-direction: column; gap: 6px; }
+.ov-card {
+  display: flex; align-items: center; gap: 12px; padding: 8px 10px;
+  background: var(--panel); border: 1px solid transparent; border-radius: 12px;
+}
+.ov-card.acting { border-color: var(--gold); }
+.ov-card.me { background: var(--panel-2); }
+.ov-champ { width: 56px; height: 56px; border-radius: 12px; flex: none; background: var(--panel-2); }
+.ov-champ.ov-soft { opacity: .55; }
+.ov-empty { display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 22px; }
+.ov-meta { flex: 1; min-width: 0; }
+.ov-champ-name { font-size: 17px; font-weight: 800; }
+.ov-card.me .ov-champ-name { color: var(--gold-hi); }
+.ov-sub { font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ov-status { font-size: 12px; color: var(--gold); min-height: 1em; }
+.ov-spells { display: flex; flex-direction: column; gap: 3px; }
+.ov-spells img { width: 24px; height: 24px; border-radius: 5px; }
+.overview-bans { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 8px; margin: 12px 0 2px; color: var(--muted); font-size: 12px; text-transform: uppercase; }
+.ob-row { display: flex; gap: 4px; flex-wrap: wrap; }
+.ob-row.right { justify-content: flex-end; }
+.ob-row img { width: 34px; height: 34px; border-radius: 7px; filter: grayscale(1) brightness(.75); }
+
+/* --- runes --- */
+.view-head { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+.view-head h2 { margin: 0; }
+.back-btn { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; color: var(--text); }
+.idle-btn { margin-top: 18px; width: auto; padding: 12px 22px; }
+#tab-runes { padding: 6px 10px 10px; }
+.runes-panel { display: flex; flex-direction: column; gap: 14px; }
+.runes-section.editing, .runes-actions.editing { display: none; }
+.section-title { font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; margin-bottom: 6px; }
+.rune-pages { display: flex; flex-direction: column; gap: 6px; }
+.rune-page {
+  display: flex; align-items: center; gap: 10px; padding: 10px 12px; text-align: left;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 12px; color: var(--text);
+}
+.rune-page.current { border-color: var(--gold); background: var(--panel-2); }
+.rp-icons { display: flex; align-items: center; gap: 2px; flex: none; }
+.rp-icons img { width: 28px; height: 28px; }
+.rp-icons img.small, .rr-icons img.small { width: 20px; height: 20px; opacity: .8; }
+.rp-name { flex: 1; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rp-check { color: var(--gold-hi); font-weight: 800; }
+.rune-recs { display: flex; flex-direction: column; gap: 6px; }
+.rune-rec { display: flex; align-items: center; gap: 10px; padding: 8px 10px; background: var(--panel); border-radius: 12px; }
+.rr-icons { display: flex; align-items: center; gap: 2px; flex: none; }
+.rr-icons img { width: 26px; height: 26px; }
+.rr-icons img.keystone { width: 40px; height: 40px; }
+.rr-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.rr-buttons { display: flex; flex-direction: column; gap: 4px; }
+.rr-buttons .chip { padding: 7px 10px; }
+.runes-actions { display: flex; flex-direction: column; gap: 8px; }
+.rune-editor { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 12px; }
+.editor-label { font-size: 14px; font-weight: 700; margin: 12px 0 6px; }
+.style-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.style-btn { padding: 4px; border-radius: 50%; border: 2px solid transparent; background: var(--panel-2); }
+.style-btn img { width: 36px; height: 36px; display: block; opacity: .5; }
+.style-btn.sel { border-color: var(--gold-hi); }
+.style-btn.sel img { opacity: 1; }
+.perk-row { display: flex; justify-content: center; gap: 10px; padding: 6px 0; border-top: 1px solid var(--line); }
+.perk { padding: 2px; border-radius: 50%; border: 2px solid transparent; background: none; }
+.perk img { width: 40px; height: 40px; display: block; border-radius: 50%; filter: grayscale(1) brightness(.6); }
+.perk.sel { border-color: var(--gold-hi); }
+.perk.sel img { filter: none; }
+.perk-row.keystones .perk img { width: 52px; height: 52px; }
+.perk-row.shards .perk img { width: 28px; height: 28px; }
+.perk-caption { text-align: center; font-size: 13px; color: var(--gold-hi); margin-bottom: 4px; }
+.editor-buttons { display: flex; gap: 8px; margin-top: 14px; }
+.editor-buttons .btn { padding: 14px; font-size: 17px; }
+.btn-save { background: linear-gradient(180deg, var(--gold-hi), var(--gold)); color: #1b1305; }

@@ -57,11 +57,12 @@ class Feature:
     def state(self) -> dict[str, Any]:
         return {}
 
-    async def handle_action(self, action: str, payload: dict[str, Any]) -> None:
+    async def handle_action(self, action: str, payload: dict[str, Any]) -> Any:
+        """Run action_<name>(payload). A returned value is sent back to the browser as "data"."""
         handler = getattr(self, f"action_{action}", None)
         if handler is None:
             raise ActionError(f"Unbekannte Aktion: {action}")
-        await handler(payload)
+        return await handler(payload)
 
     def spawn(self, coro: Coroutine[Any, Any, Any]) -> asyncio.Task[Any]:
         """Run a background task and keep a reference so it is not garbage collected."""

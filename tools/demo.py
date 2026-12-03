@@ -113,6 +113,15 @@ class DemoLcu:
         self.session: dict[str, Any] | None = None
         self.phase = "Matchmaking"
         self.turn_deadline = 0.0
+        # Rune pages: copied once from the real client (read-only), then changed only in memory
+        self.rune_pages = self._load_json("/lol-perks/v1/pages") or []
+        self.rune_pages = [p for p in self.rune_pages if not p.get("isTemporary")]
+
+    def _load_json(self, path: str) -> Any:
+        try:
+            return json.loads(self.assets.get(path)[0])
+        except (LcuError, ValueError):
+            return None
 
     def start_turn(self, seconds: float) -> None:
         self.turn_deadline = asyncio.get_running_loop().time() + seconds
@@ -141,6 +150,8 @@ class DemoLcu:
             self.ready_check["playerResponse"] = "Declined"
             await self.emit("/lol-matchmaking/v1/ready-check", self.ready_check)
             return None
+        if path.startswith("/lol-perks/v1/"):
+            return await self.perks_request(method, path, body)
         if path.startswith("/lol-champ-select/v1/"):
             return await self.champ_select_request(method, path, body)
         raise LcuError("Not found", 404)
@@ -242,6 +253,32 @@ class DemoLcu:
         for p in self.session["myTeam"] + self.session["theirTeam"]:
             if p["cellId"] == action["actorCellId"]:
                 p["championId"] = action["championId"]
+
+    async def perks_request(self, method: str, path: str, body: Any) -> Any:
+        if method == "GET":
+            if path == "/lol-perks/v1/pages":
+                return self.rune_pages
+            if path == "/lol-perks/v1/inventory":
+                return {"canAddCustomPage": False, "ownedPageCount": len(self.rune_pages)}
+            # styles, perks, recommendations: read-only from the real client
+            data = await asyncio.to_thread(self._load_json, path)
+            if data is None:
+                raise LcuError("Not found", 404)
+            return data
+        if path == "/lol-perks/v1/currentpage" and method == "PUT":
+            for p in self.rune_pages:
+                p["current"] = p["id"] == body
+            current = next((p for p in self.rune_pages if p["current"]), None)
+            await self.emit("/lol-perks/v1/currentpage", current)
+            await self.emit("/lol-perks/v1/pages", self.rune_pages)
+            return None
+        if path.startswith("/lol-perks/v1/pages/") and method == "PUT":
+            page_id = int(path.rsplit("/", 1)[1])
+            page = next(p for p in self.rune_pages if p["id"] == page_id)
+            page.update({k: v for k, v in body.items() if k in ("name", "primaryStyleId", "subStyleId", "selectedPerkIds")})
+            await self.emit("/lol-perks/v1/pages", self.rune_pages)
+            return page
+        raise LcuError("Not supported in demo", 400)
 
     async def champ_select_request(self, method: str, path: str, body: Any) -> Any:
         if not self.session:

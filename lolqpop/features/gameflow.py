@@ -22,6 +22,7 @@ class GameflowFeature(Feature):
         self.phase = "None"
         self.game_mode = ""
         self.queue_name = ""
+        self.map_id = 0
         self._search: dict[str, Any] | None = None
         self._search_received = 0.0
 
@@ -59,8 +60,10 @@ class GameflowFeature(Feature):
         if isinstance(session, dict):
             queue = (session.get("gameData") or {}).get("queue") or {}
             self.game_mode = queue.get("gameMode") or (session.get("map") or {}).get("gameMode") or ""
+            self.map_id = (session.get("map") or {}).get("id") or queue.get("mapId") or 0
         else:
             self.game_mode = ""
+            self.map_id = 0
         self.queue_name = queue.get("description") or queue.get("shortName") or ""
 
     def state(self) -> dict[str, Any]:

@@ -13,6 +13,10 @@ log = logging.getLogger(__name__)
 
 CHAMPION_SUMMARY = "/lol-game-data/assets/v1/champion-summary.json"
 SUMMONER_SPELLS = "/lol-game-data/assets/v1/summoner-spells.json"
+RUNE_STYLES = "/lol-perks/v1/styles"
+RUNE_PERKS = "/lol-perks/v1/perks"
+STAT_MOD_SLOT = "kStatMod"
+KEYSTONE_SLOT = "kKeyStone"
 DEFAULT_GAME_MODE = "CLASSIC"
 # Regular champions have ids below 1000, special game modes add copies above
 VARIANT_ID_START = 10000
@@ -35,6 +39,42 @@ class Champion:
 
 
 @dataclass(frozen=True)
+class RuneSlot:
+    type: str  # kKeyStone, kMixedRegularSplashable, kStatMod
+    perks: tuple[int, ...]
+
+
+@dataclass(frozen=True)
+class RuneStyle:
+    id: int
+    name: str
+    icon: str
+    allowed_sub_styles: tuple[int, ...]
+    slots: tuple[RuneSlot, ...]
+
+    @property
+    def main_slots(self) -> list[RuneSlot]:
+        """Keystone row and the three regular rows."""
+        return [s for s in self.slots if s.type != STAT_MOD_SLOT]
+
+    @property
+    def secondary_slots(self) -> list[RuneSlot]:
+        """Rows that can be chosen when this is the secondary path."""
+        return [s for s in self.slots if s.type not in (STAT_MOD_SLOT, KEYSTONE_SLOT)]
+
+    @property
+    def shard_slots(self) -> list[RuneSlot]:
+        return [s for s in self.slots if s.type == STAT_MOD_SLOT]
+
+
+@dataclass(frozen=True)
+class Perk:
+    id: int
+    name: str
+    icon: str
+
+
+@dataclass(frozen=True)
 class Spell:
     id: int
     name: str
@@ -50,6 +90,8 @@ class GameData:
     def __init__(self) -> None:
         self.champions: dict[int, Champion] = {}
         self.spells: dict[int, Spell] = {}
+        self.rune_styles: dict[int, RuneStyle] = {}
+        self.perks: dict[int, Perk] = {}
         self.version = 0  # bumped on every reload so browsers refetch
 
     @property
@@ -63,7 +105,33 @@ class GameData:
         except LcuError as exc:
             log.warning("Could not load game data: %s", exc.message)
             return
+        try:
+            styles = await lcu.request("GET", RUNE_STYLES)
+            perks = await lcu.request("GET", RUNE_PERKS)
+        except LcuError as exc:
+            log.warning("Could not load rune data: %s", exc.message)
+            styles, perks = [], []
+        self.set_rune_data(styles, perks)
         self.set_data(champions, spells)
+
+    def set_rune_data(self, styles: Any, perks: Any) -> None:
+        self.rune_styles = {}
+        for st in styles or []:
+            if not isinstance(st, dict) or not isinstance(st.get("id"), int):
+                continue
+            slots = tuple(
+                RuneSlot(sl.get("type", ""), tuple(p for p in sl.get("perks") or [] if isinstance(p, int)))
+                for sl in st.get("slots") or []
+                if isinstance(sl, dict)
+            )
+            self.rune_styles[st["id"]] = RuneStyle(
+                st["id"], st.get("name", ""), st.get("iconPath", ""), tuple(st.get("allowedSubStyles") or []), slots
+            )
+        self.perks = {
+            p["id"]: Perk(p["id"], p.get("name", ""), p.get("iconPath", ""))
+            for p in perks or []
+            if isinstance(p, dict) and isinstance(p.get("id"), int)
+        }
 
     def set_data(self, champions: Any, spells: Any) -> None:
         self.champions = {
@@ -111,4 +179,17 @@ class GameData:
             ],
             "favorites": self.resolve_favorites(favorites),
             "spells": [{"id": s.id, "name": s.name, "icon": s.icon} for s in self.spells.values()],
+            "runes": {
+                "styles": [
+                    {
+                        "id": st.id,
+                        "name": st.name,
+                        "icon": st.icon,
+                        "allowed_sub_styles": list(st.allowed_sub_styles),
+                        "slots": [{"type": sl.type, "perks": list(sl.perks)} for sl in st.slots],
+                    }
+                    for st in self.rune_styles.values()
+                ],
+                "perks": {str(p.id): {"name": p.name, "icon": p.icon} for p in self.perks.values()},
+            },
         }

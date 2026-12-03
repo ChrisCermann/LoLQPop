@@ -5,7 +5,8 @@ from .base import ActionError, Feature, FeatureContext
 from .champ_select import ChampSelectFeature
 from .gameflow import GameflowFeature
 from .ready_check import ReadyCheckFeature
+from .runes import RunesFeature
 
-FEATURES: list[type[Feature]] = [GameflowFeature, ReadyCheckFeature, ChampSelectFeature]
+FEATURES: list[type[Feature]] = [GameflowFeature, ReadyCheckFeature, ChampSelectFeature, RunesFeature]
 
 __all__ = ["FEATURES", "ActionError", "Feature", "FeatureContext"]
