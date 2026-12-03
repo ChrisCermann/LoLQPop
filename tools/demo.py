@@ -29,6 +29,8 @@ from lolqpop.features import FEATURES  # noqa: E402
 from lolqpop.lcu import ConnectionStatus, EventBus, LcuError, LcuEvent, find_credentials  # noqa: E402
 from lolqpop.web import create_app  # noqa: E402
 
+DEMO_PORT = 8766
+
 FALLBACK_CHAMPS = [
     {"id": 103, "name": "Ahri", "alias": "Ahri"},
     {"id": 222, "name": "Jinx", "alias": "Jinx"},
@@ -264,8 +266,10 @@ class DemoLcu:
                 action["completed"], action["isInProgress"] = True, False
                 self.sync_team(action)
             else:
-                action["championId"] = body["championId"]
+                if action["isInProgress"] or action["type"] != "pick":
+                    action["championId"] = body["championId"]
                 if action["type"] == "pick":
+                    # like the real client: before my turn only the intent is stored
                     key = "championId" if action["isInProgress"] else "championPickIntent"
                     self.session["myTeam"][2][key] = body["championId"]
             await self.push_session()
@@ -282,6 +286,8 @@ async def main() -> None:
         print(exc)
         return
     config.server.host = "127.0.0.1"
+    # own port, so the demo never collides with a running LoLQPop
+    config.server.port = DEMO_PORT
     config.ntfy.enabled = False
 
     assets = RealClientAssets()

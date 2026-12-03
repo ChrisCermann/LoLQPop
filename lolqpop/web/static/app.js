@@ -279,7 +279,8 @@ function renderChamp(cs) {
   const actionKey = action ? action.id : me.can_set_intent ? "intent" : null;
   if (actionKey !== app.selectedFor) {
     app.selectedFor = actionKey;
-    app.selected = action ? action.champion_id : 0;
+    // when my pick turn starts, keep the champion chosen as intent before
+    app.selected = action ? action.champion_id || (action.type === "pick" ? me.champion_id : 0) : 0;
   } else if (action && action.champion_id && !app.selectedPending) {
     app.selected = action.champion_id;
   }
@@ -299,7 +300,7 @@ function renderChamp(cs) {
 
   // dock
   const lockBtn = $("btn-lock");
-  lockBtn.textContent = isBan ? "Bannen" : me.locked ? "Gelockt" : "Lock-in";
+  lockBtn.textContent = isBan ? "Bannen" : me.locked ? "Gelockt" : action ? "Lock-in" : "Warten …";
   lockBtn.classList.toggle("ban", !!isBan);
   lockBtn.disabled = !action || !app.selected;
   const shownChamp = app.selected || me.champion_id;

@@ -164,13 +164,27 @@ async def test_lock_with_other_champion_hovers_first():
     ]
 
 
+async def test_lock_uses_pick_intent_when_action_is_empty():
+    s = pick_phase_session(hovered=0)
+    s["myTeam"][1]["championPickIntent"] = LUX
+    controller, lcu, _ = await started(s)
+    assert await controller.run_action("champ_select", "lock", {}) == {"ok": True}
+    assert lcu.calls_to("PATCH", action_uri(12)) == [{"championId": LUX}]
+    assert lcu.calls_to("POST", action_uri(12) + "/complete") == [None]
+
+
 async def test_lock_without_selection():
-    controller, lcu, _ = await started(pick_phase_session(hovered=0))
+    s = pick_phase_session(hovered=0)
+    s["myTeam"][1]["championPickIntent"] = 0
+    controller, lcu, _ = await started(s)
     result = await controller.run_action("champ_select", "lock", {})
     assert result == {"ok": False, "error": "Wähle zuerst einen Champion aus."}
 
 
-async def test_lock_when_not_my_turn():
+async def test_lock_when_not_my_turn(tmp_path, monkeypatch):
+    from lolqpop.features import champ_select
+
+    monkeypatch.setattr(champ_select, "DEBUG_DUMP_PATH", tmp_path / "dump.json")
     s = pick_phase_session()
     s["actions"][1][1]["isInProgress"] = False
     controller, lcu, _ = await started(s)
@@ -178,11 +192,24 @@ async def test_lock_when_not_my_turn():
     assert result == {"ok": False, "error": "Du bist gerade nicht an der Reihe."}
 
 
-async def test_lock_failure_from_client():
+async def test_lock_falls_back_to_patch_completed():
+    controller, lcu, _ = await started(pick_phase_session(hovered=AHRI))
+    lcu.fail("POST", action_uri(12) + "/complete", "Invalid request", 400)
+    assert await controller.run_action("champ_select", "lock", {}) == {"ok": True}
+    assert lcu.calls_to("PATCH", action_uri(12)) == [{"championId": AHRI, "completed": True}]
+
+
+async def test_lock_failure_from_client(tmp_path, monkeypatch):
+    from lolqpop.features import champ_select
+
+    dump = tmp_path / "dump.json"
+    monkeypatch.setattr(champ_select, "DEBUG_DUMP_PATH", dump)
     controller, lcu, _ = await started(pick_phase_session(hovered=AHRI))
     lcu.fail("POST", action_uri(12) + "/complete", "Champion already picked", 500)
+    lcu.fail("PATCH", action_uri(12), "Champion already picked", 500)
     result = await controller.run_action("champ_select", "lock", {})
     assert result == {"ok": False, "error": "Aktion fehlgeschlagen: Champion already picked"}
+    assert '"localPlayerCellId": 2' in dump.read_text(encoding="utf-8")
 
 
 async def test_spells():

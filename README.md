@@ -156,7 +156,7 @@ Zum Ausprobieren der Oberfläche:
 .\.venv\Scripts\python.exe tools\demo.py
 ```
 
-Die Demo simuliert einen Ready-Check und eine Ranked-Draft-Auswahl mit Bots. Läuft der League-Client, kommen Champion-Namen und Icons von dort. Sie läuft nur auf `127.0.0.1`, ist also nur am PC selbst erreichbar.
+Die Demo simuliert einen Ready-Check und eine Ranked-Draft-Auswahl mit Bots. Läuft der League-Client, kommen Champion-Namen und Icons von dort. Sie läuft nur auf `127.0.0.1:8766`, ist also nur am PC selbst erreichbar und stört eine laufende LoLQPop-Instanz nicht.
 
 ## Entwicklung
 

@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import time
 from typing import Any
 
+from ..config import APP_DIR
 from ..lcu import LcuError, LcuEvent
 from .base import ActionError, Feature, int_arg
 
@@ -16,6 +18,7 @@ SESSION_URI = f"{BASE}/session"
 PICKABLE_URI = f"{BASE}/pickable-champion-ids"
 BANNABLE_URI = f"{BASE}/bannable-champion-ids"
 MY_SELECTION_URI = f"{SESSION_URI}/my-selection"
+DEBUG_DUMP_PATH = APP_DIR / "champselect-debug.json"
 
 
 def action_uri(action_id: int) -> str:
@@ -222,14 +225,39 @@ class ChampSelectFeature(Feature):
         session = self._require_session()
         action = my_current_action(session)
         if action is None:
+            self._dump_session("lock without current action")
             raise ActionError("Du bist gerade nicht an der Reihe.")
         champion_id = payload.get("champion_id") or action.get("championId") or 0
+        if not champion_id and action.get("type") == "pick":
+            # pick intent chosen before my turn
+            champion_id = build_view(session)["me"]["champion_id"]
         if not isinstance(champion_id, int) or champion_id <= 0:
             raise ActionError("Wähle zuerst einen Champion aus.")
         self._check_available(action.get("type", ""), champion_id)
+        uri = action_uri(action["id"])
+        log.info("Lock-in: action %s (%s), champion %s", action["id"], action.get("type"), champion_id)
         if champion_id != action.get("championId"):
-            await self.ctx.lcu.request("PATCH", action_uri(action["id"]), {"championId": champion_id})
-        await self.ctx.lcu.request("POST", action_uri(action["id"]) + "/complete")
+            await self.ctx.lcu.request("PATCH", uri, {"championId": champion_id})
+        try:
+            await self.ctx.lcu.request("POST", uri + "/complete")
+        except LcuError as exc:
+            # Fallback: the action type also accepts "completed" via PATCH
+            log.warning("POST complete failed (%s, HTTP %s), trying PATCH completed", exc.message, exc.status)
+            try:
+                await self.ctx.lcu.request("PATCH", uri, {"championId": champion_id, "completed": True})
+            except LcuError:
+                self._dump_session(f"lock failed: {exc.message}")
+                raise
+
+    def _dump_session(self, reason: str) -> None:
+        """Save the raw session next to the config to analyse lock-in problems."""
+        try:
+            DEBUG_DUMP_PATH.write_text(
+                json.dumps({"reason": reason, "session": self._session}, indent=2, ensure_ascii=False), encoding="utf-8"
+            )
+            log.warning("Champ select debug dump written to %s (%s)", DEBUG_DUMP_PATH, reason)
+        except OSError as exc:
+            log.warning("Could not write debug dump: %s", exc)
 
     async def action_spells(self, payload: dict[str, Any]) -> None:
         self._require_session()

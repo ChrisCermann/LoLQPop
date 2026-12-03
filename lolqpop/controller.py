@@ -92,10 +92,12 @@ class Controller:
             await feature.handle_action(action, payload)
             return {"ok": True}
         except ActionError as exc:
+            log.info("Action %s.%s rejected: %s", feature_name, action, exc)
             return {"ok": False, "error": str(exc)}
         except LcuNotConnectedError as exc:
             return {"ok": False, "error": exc.message}
         except LcuError as exc:
+            log.warning("Action %s.%s failed: %s (HTTP %s)", feature_name, action, exc.message, exc.status)
             return {"ok": False, "error": f"Aktion fehlgeschlagen: {exc.message}"}
         except Exception:
             log.exception("Action %s.%s failed", feature_name, action)
