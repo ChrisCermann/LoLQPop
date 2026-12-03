@@ -4,14 +4,19 @@ from __future__ import annotations
 
 import re
 import secrets
+import sys
 import tomllib
 from dataclasses import dataclass, field, fields
 from pathlib import Path
 from typing import Any
 
+FROZEN = bool(getattr(sys, "frozen", False))  # running as LoLQPop.exe (PyInstaller)
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-CONFIG_PATH = PROJECT_ROOT / "config.toml"
-EXAMPLE_CONFIG_PATH = PROJECT_ROOT / "config.example.toml"
+# config.toml lives next to the exe, bundled files are unpacked to a temp dir
+APP_DIR = Path(sys.executable).resolve().parent if FROZEN else PROJECT_ROOT
+BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", PROJECT_ROOT))
+CONFIG_PATH = APP_DIR / "config.toml"
+EXAMPLE_CONFIG_PATH = BUNDLE_DIR / "config.example.toml"
 DEFAULT_LOCKFILE = r"C:\Riot Games\League of Legends\lockfile"
 
 

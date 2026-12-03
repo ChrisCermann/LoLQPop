@@ -10,15 +10,29 @@ Alles aktualisiert sich live, Neuladen ist nicht nötig. Die App lässt sich wie
 
 > Die App nutzt die lokale Schnittstelle des League-Clients (LCU-API). Riot unterstützt sie nicht offiziell, duldet Tools wie Auto-Accept aber seit Jahren. Mit einem Patch können sich Endpunkte ändern.
 
+Jeder nutzt LoLQPop auf seinem **eigenen PC** mit seinem eigenen League-Client und Handy. Jede Installation hat einen eigenen Zugangs-Token und ein eigenes ntfy-Topic.
+
 ---
 
-## Installation
+## Schnellstart (ohne Python)
+
+1. Unter **[Releases](https://github.com/ChrisCermann/LoLQPop/releases/latest)** die Datei **`LoLQPop.exe`** herunterladen.
+2. In einen **eigenen Ordner** legen, z. B. `C:\LoLQPop`. Dort wird beim ersten Start die `config.toml` mit deinen Einstellungen angelegt.
+3. **Doppelklicken.**
+   - Erscheint „Der Computer wurde durch Windows geschützt“: **Weitere Informationen → Trotzdem ausführen**. Die Datei ist nicht signiert, deshalb warnt Windows.
+   - Fragt die Windows-Firewall nach: **nur „Private Netzwerke“** erlauben.
+   - Manche Virenscanner melden mit PyInstaller gebaute Programme fälschlich. Wer sichergehen will, nutzt die Python-Variante unten. Der Quellcode liegt komplett hier im Repo, und die `.exe` wird automatisch von GitHub Actions aus genau diesem Code gebaut.
+4. Weiter mit [Handy verbinden](#handy-verbinden).
+
+Updates: neue `LoLQPop.exe` herunterladen und die alte im selben Ordner ersetzen. Die `config.toml` bleibt erhalten.
+
+## Installation mit Python (Alternative)
 
 1. **Python 3.11 oder neuer** installieren: <https://www.python.org/downloads/>. Im Installer den Haken bei **„Add python.exe to PATH“** setzen.
-2. Diesen Ordner irgendwo ablegen, z. B. `C:\Projekte\LoLQPop`.
+2. Repo herunterladen (grüner Button **Code → Download ZIP**, entpacken) oder `git clone https://github.com/ChrisCermann/LoLQPop.git`.
 3. **`start.bat` doppelklicken.** Beim ersten Start wird eine virtuelle Umgebung (`.venv`) angelegt, und die Pakete werden installiert. Das dauert etwa eine Minute.
 
-Danach zeigt die Konsole:
+Nach dem Start (egal ob `.exe` oder `start.bat`) zeigt das Fenster:
 
 - die **Adresse der Web-App** (z. B. `http://192.168.178.20:8765`),
 - einen **QR-Code** mit Link inklusive Zugangs-Token,
@@ -81,7 +95,7 @@ Hinweise:
 | `[champ_select]` | `favorites` | Champions, die oben im Raster stehen, z. B. `["Ahri", "Miss Fortune", "Kai'Sa"]` |
 | `[lcu]` | `lockfile` | Pfad zur `lockfile` des Clients. Wird sie nicht gefunden, liest LoLQPop die Zugangsdaten aus dem laufenden `LeagueClientUx.exe`. |
 
-Nach Änderungen LoLQPop neu starten (Konsole schließen, `start.bat` erneut öffnen).
+Die Datei liegt neben der `LoLQPop.exe` bzw. im Projektordner. Nach Änderungen LoLQPop neu starten (Fenster schließen, wieder öffnen).
 
 ## Bedienung
 
@@ -132,6 +146,20 @@ Die Demo simuliert einen Ready-Check und eine Ranked-Draft-Auswahl mit Bots. Lä
 
 Die Tests laufen mit nachgebauten API-Antworten, ohne laufenden Client.
 
+### `.exe` bauen und veröffentlichen
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements-build.txt
+.\.venv\Scripts\python.exe tools\build_exe.py
+```
+
+Das Ergebnis liegt in `dist\LoLQPop.exe`. GitHub Actions testet und baut bei jedem Push automatisch. Ein Release mit `.exe` entsteht, sobald ein Tag `v*` gepusht wird. Vorher die Version in `lolqpop/__init__.py` anpassen, dann:
+
+```powershell
+git tag v1.0.1
+git push origin v1.0.1
+```
+
 ### Aufbau
 
 ```
@@ -156,7 +184,7 @@ lolqpop/
     hub.py           Live-Status an alle Browser
     static/          Frontend (HTML/CSS/JS, PWA)
 tests/               pytest mit Fake-LCU
-tools/               demo.py, make_icons.py
+tools/               demo.py, make_icons.py, build_exe.py
 ```
 
 ### Eine neue Funktion ergänzen
@@ -170,3 +198,11 @@ Jede Funktion ist ein `Feature` in `lolqpop/features/`:
 Der Status erscheint automatisch unter `features.<name>` im WebSocket. Aktionen sendet das Frontend mit `send("<name>", "<aktion>", {...})`.
 
 Geplante Erweiterungen, die so dazukommen: Runenseiten wählen/erstellen (`/lol-perks/v1/...`), automatische Vorauswahl je Position („wenn Mid: banne X, hovere Y“, als Feature, das auf die Champ-Select-Session reagiert), Skin-Auswahl, Lobby-Chat.
+
+---
+
+## Rechtliches
+
+MIT-Lizenz, siehe [LICENSE](LICENSE).
+
+LoLQPop isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.

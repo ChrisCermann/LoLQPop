@@ -5,3 +5,7 @@ config.toml
 __pycache__/
 *.pyc
 .pytest_cache/
+
+# PyInstaller output
+build/
+dist/

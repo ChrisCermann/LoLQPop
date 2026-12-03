@@ -10,7 +10,8 @@ import sys
 import qrcode
 import uvicorn
 
-from .config import CONFIG_PATH, ConfigError, ensure_config_file, load_config
+from . import __version__
+from .config import CONFIG_PATH, FROZEN, ConfigError, ensure_config_file, load_config
 from .controller import Controller
 from .features import FEATURES
 from .lcu import EventBus, LcuConnection
@@ -34,6 +35,9 @@ def print_qr(data: str) -> None:
     out = io.StringIO()
     qr.print_ascii(out=out, invert=True)
     print(out.getvalue())
+
+
+REPO_URL = "https://github.com/ChrisCermann/LoLQPop"
 
 
 def build_controller(config, click_url: str) -> Controller:
@@ -61,7 +65,7 @@ def main() -> int:
     base_url = config.server.public_url or f"http://{detect_lan_ip()}:{port}"
     login_url = f"{base_url}/?token={config.server.token}"
 
-    print("\n=== LoLQPop ===")
+    print(f"\n=== LoLQPop {__version__} ===")
     if created:
         print(f"Neue Konfiguration angelegt: {CONFIG_PATH}")
     print(f"Web-App:   {base_url}")
@@ -70,7 +74,8 @@ def main() -> int:
     if config.ntfy.enabled:
         print(f"ntfy-Topic: {config.ntfy.topic}  (in der ntfy-App abonnieren, Server {config.ntfy.server})")
     print(f"Auto-Accept: {'an' if config.ready_check.auto_accept else 'aus'}")
-    print("Handy erreicht den PC nicht? Firewall-Freigabe siehe README.\nBeenden mit Strg+C.\n")
+    print(f"Handy erreicht den PC nicht? Firewall-Freigabe siehe Anleitung: {REPO_URL}")
+    print("Beenden: Fenster schließen oder Strg+C.\n")
 
     controller = build_controller(config, base_url + "/")
     app = create_app(controller)
@@ -82,5 +87,21 @@ def main() -> int:
     return 0
 
 
+def run() -> None:
+    """Entry point; keeps the console window open on errors when started as exe."""
+    try:
+        code = main()
+    except KeyboardInterrupt:
+        code = 0
+    except SystemExit as exc:  # uvicorn exits like this, e.g. when the port is in use
+        code = exc.code if isinstance(exc.code, int) else 1
+    except Exception:
+        logging.exception("Unerwarteter Fehler")
+        code = 1
+    if FROZEN and code:
+        input("\nEnter drücken zum Beenden …")
+    sys.exit(code)
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    run()

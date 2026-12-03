@@ -69,11 +69,25 @@ def render(size: int) -> bytes:
     return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b"")
 
 
+def make_ico(images: dict[int, bytes]) -> bytes:
+    """Windows .ico with embedded PNG images (supported since Vista)."""
+    header = struct.pack("<HHH", 0, 1, len(images))
+    entries, data = b"", b""
+    offset = 6 + 16 * len(images)
+    for size, png in sorted(images.items()):
+        dim = 0 if size >= 256 else size  # 0 means 256
+        entries += struct.pack("<BBBBHHII", dim, dim, 0, 0, 1, 32, len(png), offset + len(data))
+        data += png
+    return header + entries + data
+
+
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     for size in (180, 192, 512):
         (OUT / f"icon-{size}.png").write_bytes(render(size))
         print(f"icon-{size}.png")
+    (OUT / "icon.ico").write_bytes(make_ico({s: render(s) for s in (16, 32, 48, 256)}))
+    print("icon.ico")
 
 
 if __name__ == "__main__":

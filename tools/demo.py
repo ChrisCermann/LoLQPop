@@ -64,7 +64,7 @@ class RealClientAssets:
 
 
 def make_session(champ_ids: list[int]) -> dict[str, Any]:
-    names = ["Ally1", "Ally2", "Chris", "Ally4", "Ally5"]
+    names = ["Ally1", "Ally2", "Me", "Ally4", "Ally5"]
     positions = ["top", "jungle", "middle", "bottom", "utility"]
     my_team = [
         {"cellId": i, "assignedPosition": positions[i], "championId": 0, "championPickIntent": 0,

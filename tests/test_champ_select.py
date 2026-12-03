@@ -36,7 +36,7 @@ SESSION_BAN_PHASE = {
     ],
     "myTeam": [
         {"cellId": 0, "assignedPosition": "top", "championId": 0, "championPickIntent": 0, "gameName": "Ally", "tagLine": "EUW", "spell1Id": 4, "spell2Id": 12},
-        {"cellId": 2, "assignedPosition": "middle", "championId": 0, "championPickIntent": AHRI, "gameName": "Chris", "tagLine": "EUW", "spell1Id": 4, "spell2Id": 14},
+        {"cellId": 2, "assignedPosition": "middle", "championId": 0, "championPickIntent": AHRI, "gameName": "Player", "tagLine": "EUW", "spell1Id": 4, "spell2Id": 14},
     ],
     "theirTeam": [
         {"cellId": 5, "assignedPosition": "", "championId": 0, "championPickIntent": 0, "gameName": "", "spell1Id": 0, "spell2Id": 0},
@@ -74,7 +74,7 @@ def test_view_ban_phase():
     assert view["bans"] == {"ally": [ZED], "enemy": []}
     me = next(p for p in view["my_team"] if p["is_me"])
     assert me["champion_id"] == AHRI and me["intent"] is True and me["locked"] is False
-    assert me["name"] == "Chris#EUW"
+    assert me["name"] == "Player#EUW"
     assert view["their_team"][0]["acting"] is True
 
 
