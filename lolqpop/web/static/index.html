@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b0f17">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>LoLQPop</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/static/icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/static/icons/icon-180.png">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <span id="conn-dot" class="dot"></span>
+    <span id="phase-label" class="phase-label">Verbinde …</span>
+    <span id="queue-timer" class="queue-timer"></span>
+  </header>
+
+  <!-- Server (PC) not reachable -->
+  <section id="view-offline" class="view center hidden">
+    <div class="big-icon">⚠</div>
+    <h2>Keine Verbindung zum PC</h2>
+    <p class="muted">Läuft LoLQPop am PC und ist das Handy im selben Netz? Neuer Versuch läuft automatisch.</p>
+  </section>
+
+  <!-- League client not running -->
+  <section id="view-waiting" class="view center hidden">
+    <div class="spinner"></div>
+    <h2 id="waiting-title">Warte auf den League-Client …</h2>
+    <p class="muted">Starte League of Legends am PC. Die Verbindung kommt dann automatisch.</p>
+  </section>
+
+  <!-- Connected, nothing to do -->
+  <section id="view-idle" class="view center hidden">
+    <div id="idle-icon" class="big-icon">🎮</div>
+    <h2 id="idle-title">Bereit</h2>
+    <p id="idle-text" class="muted"></p>
+  </section>
+
+  <!-- Ready check -->
+  <section id="view-ready" class="view ready hidden">
+    <h1 class="ready-title">Match gefunden!</h1>
+    <div class="ring-wrap">
+      <svg class="ring" viewBox="0 0 120 120" aria-hidden="true">
+        <circle class="ring-bg" cx="60" cy="60" r="52"></circle>
+        <circle id="ring-fg" class="ring-fg" cx="60" cy="60" r="52"></circle>
+      </svg>
+      <div id="ready-seconds" class="ring-text">12</div>
+    </div>
+    <p id="ready-status" class="ready-status"></p>
+    <button id="btn-accept" class="btn btn-accept" type="button">Annehmen</button>
+    <button id="btn-decline" class="btn btn-decline" type="button">Ablehnen</button>
+  </section>
+
+  <!-- Champ select -->
+  <section id="view-champ" class="view champ hidden">
+    <div class="cs-head">
+      <div class="cs-head-row">
+        <div>
+          <div id="cs-phase" class="cs-phase"></div>
+          <div id="cs-turn" class="cs-turn"></div>
+        </div>
+        <div id="cs-time" class="cs-time">0</div>
+      </div>
+      <div class="timebar"><div id="cs-timebar" class="timebar-fill"></div></div>
+    </div>
+
+    <div class="teams">
+      <div id="team-ally" class="team"></div>
+      <div id="team-enemy" class="team enemy"></div>
+    </div>
+    <div class="bans">
+      <div id="bans-ally" class="ban-row"></div>
+      <div class="ban-label">Banns</div>
+      <div id="bans-enemy" class="ban-row right"></div>
+    </div>
+
+    <p id="grid-hint" class="grid-hint hidden"></p>
+    <div id="picker">
+    <div class="search-row">
+      <input id="search" type="search" placeholder="Champion suchen …" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <button id="btn-only-available" class="chip active" type="button" title="Nur verfügbare">✓ verfügbar</button>
+    </div>
+    <div id="grid" class="grid"></div>
+    </div>
+
+    <div class="dock">
+      <button id="spell1" class="spell-btn" type="button" aria-label="Zauber 1"></button>
+      <button id="spell2" class="spell-btn" type="button" aria-label="Zauber 2"></button>
+      <div class="dock-champ">
+        <img id="dock-icon" alt="">
+        <span id="dock-name">–</span>
+      </div>
+      <button id="btn-lock" class="btn btn-lock" type="button" disabled>Lock-in</button>
+    </div>
+  </section>
+
+  <!-- Spell picker -->
+  <div id="sheet" class="sheet hidden" role="dialog" aria-modal="true">
+    <div class="sheet-panel">
+      <div class="sheet-title">Beschwörerzauber <span id="sheet-slot"></span></div>
+      <div id="sheet-spells" class="sheet-spells"></div>
+      <button id="sheet-close" class="btn btn-secondary" type="button">Schließen</button>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden" role="alert"></div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

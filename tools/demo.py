@@ -1,0 +1,318 @@
+"""Demo mode: try the web app without a real match.
+
+Simulates a ready check followed by a ranked draft champ select. Champion
+names and icons are taken from the running League client if available.
+
+Usage: python tools/demo.py   (then open the printed URL)
+"""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import copy
+import json
+import logging
+import ssl
+import sys
+import urllib.request
+from pathlib import Path
+from typing import Any
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import uvicorn  # noqa: E402
+
+from lolqpop.config import ConfigError, ensure_config_file, load_config  # noqa: E402
+from lolqpop.controller import Controller  # noqa: E402
+from lolqpop.features import FEATURES  # noqa: E402
+from lolqpop.lcu import ConnectionStatus, EventBus, LcuError, LcuEvent, find_credentials  # noqa: E402
+from lolqpop.web import create_app  # noqa: E402
+
+FALLBACK_CHAMPS = [
+    {"id": 103, "name": "Ahri", "alias": "Ahri"},
+    {"id": 222, "name": "Jinx", "alias": "Jinx"},
+    {"id": 99, "name": "Lux", "alias": "Lux"},
+    {"id": 238, "name": "Zed", "alias": "Zed"},
+    {"id": 157, "name": "Yasuo", "alias": "Yasuo"},
+    {"id": 412, "name": "Thresh", "alias": "Thresh"},
+]
+FALLBACK_SPELLS = [
+    {"id": i, "name": n, "gameModes": ["CLASSIC"], "iconPath": ""}
+    for i, n in [(4, "Flash"), (14, "Ignite"), (12, "Teleport"), (7, "Heal"), (3, "Exhaust"), (11, "Smite")]
+]
+
+
+class RealClientAssets:
+    """Read-only access to the real client for game data and icons."""
+
+    def __init__(self) -> None:
+        creds = find_credentials(r"C:\Riot Games\League of Legends\lockfile")
+        self.base = creds.base_url if creds else None
+        self.auth = "Basic " + base64.b64encode(f"riot:{creds.password}".encode()).decode() if creds else ""
+        self.ctx = ssl._create_unverified_context()
+
+    def get(self, path: str) -> tuple[bytes, str]:
+        if not self.base:
+            raise LcuError("Kein Client für Icons", 404)
+        req = urllib.request.Request(self.base + path, headers={"Authorization": self.auth})
+        try:
+            with urllib.request.urlopen(req, context=self.ctx, timeout=5) as resp:
+                return resp.read(), resp.headers.get_content_type()
+        except Exception as exc:
+            raise LcuError(str(exc), 404) from exc
+
+
+def make_session(champ_ids: list[int]) -> dict[str, Any]:
+    names = ["Ally1", "Ally2", "Chris", "Ally4", "Ally5"]
+    positions = ["top", "jungle", "middle", "bottom", "utility"]
+    my_team = [
+        {"cellId": i, "assignedPosition": positions[i], "championId": 0, "championPickIntent": 0,
+         "gameName": names[i], "tagLine": "EUW", "spell1Id": 4, "spell2Id": 14 if i == 2 else 12}
+        for i in range(5)
+    ]
+    their_team = [{"cellId": 5 + i, "assignedPosition": "", "championId": 0, "championPickIntent": 0,
+                   "gameName": "", "spell1Id": 0, "spell2Id": 0} for i in range(5)]
+    ban_actions = [
+        {"id": i + 1, "actorCellId": i, "championId": 0, "completed": False, "isAllyAction": i < 5,
+         "isInProgress": True, "type": "ban"}
+        for i in range(10)
+    ]
+    pick_order = [0, 5, 6, 1, 2, 7, 8, 3, 4, 9]
+    pick_groups = [[p] for p in pick_order]
+    picks = [
+        [{"id": 100 + cell, "actorCellId": cell, "championId": 0, "completed": False,
+          "isAllyAction": cell < 5, "isInProgress": False, "type": "pick"}]
+        for [cell] in pick_groups
+    ]
+    return {
+        "gameId": 1,
+        "localPlayerCellId": 2,
+        "isCustomGame": False,
+        "timer": {"phase": "BAN_PICK", "adjustedTimeLeftInPhase": 30000, "totalTimeInPhase": 30000},
+        "bans": {"myTeamBans": [], "theirTeamBans": []},
+        "actions": [ban_actions, *picks],
+        "myTeam": my_team,
+        "theirTeam": their_team,
+    }
+
+
+class DemoLcu:
+    """Pretends to be the LCU. Bots act a moment after their turn starts."""
+
+    def __init__(self, bus: EventBus, assets: RealClientAssets, champs: list[dict], spells: list[dict]) -> None:
+        self.status = ConnectionStatus.CONNECTED
+        self.bus = bus
+        self.assets = assets
+        self.champs = champs
+        self.spells = spells
+        self.champ_ids = [c["id"] for c in champs if c["id"] < 10000]
+        self.ready_check: dict[str, Any] | None = None
+        self.session: dict[str, Any] | None = None
+        self.phase = "Matchmaking"
+        self.turn_deadline = 0.0
+
+    def start_turn(self, seconds: float) -> None:
+        self.turn_deadline = asyncio.get_running_loop().time() + seconds
+        self.session["timer"]["totalTimeInPhase"] = int(seconds * 1000)
+
+    async def emit(self, uri: str, data: Any, event_type: str = "Update") -> None:
+        await self.bus.publish(LcuEvent(uri, event_type, data))
+
+    async def request(self, method: str, path: str, body: Any = None) -> Any:
+        if path == "/lol-game-data/assets/v1/champion-summary.json":
+            return self.champs
+        if path == "/lol-game-data/assets/v1/summoner-spells.json":
+            return self.spells
+        if path == "/lol-gameflow/v1/gameflow-phase":
+            return self.phase
+        if path == "/lol-matchmaking/v1/ready-check":
+            if self.ready_check is None:
+                raise LcuError("Not attached to a matchmaking queue.", 404)
+            return self.ready_check
+        if path == "/lol-matchmaking/v1/ready-check/accept":
+            self.ready_check["playerResponse"] = "Accepted"
+            await self.emit("/lol-matchmaking/v1/ready-check", self.ready_check)
+            asyncio.get_running_loop().call_later(1.5, lambda: asyncio.ensure_future(self.start_champ_select()))
+            return None
+        if path == "/lol-matchmaking/v1/ready-check/decline":
+            self.ready_check["playerResponse"] = "Declined"
+            await self.emit("/lol-matchmaking/v1/ready-check", self.ready_check)
+            return None
+        if path.startswith("/lol-champ-select/v1/"):
+            return await self.champ_select_request(method, path, body)
+        raise LcuError("Not found", 404)
+
+    async def get_bytes(self, path: str) -> tuple[bytes, str]:
+        return await asyncio.to_thread(self.assets.get, path)
+
+    # --- scenario -----------------------------------------------------------
+
+    async def run(self) -> None:
+        await asyncio.sleep(3)
+        while True:
+            self.phase = "ReadyCheck"
+            await self.emit("/lol-gameflow/v1/gameflow-phase", self.phase)
+            self.ready_check = {"state": "InProgress", "playerResponse": "None", "timer": 0.0}
+            for t in range(13):
+                if self.ready_check["playerResponse"] != "None" or self.session:
+                    break
+                self.ready_check["timer"] = float(t)
+                await self.emit("/lol-matchmaking/v1/ready-check", self.ready_check)
+                await asyncio.sleep(1)
+            while self.ready_check and self.ready_check["playerResponse"] == "Accepted" and not self.session:
+                await asyncio.sleep(0.2)
+            if self.session:
+                await self.run_champ_select()
+            self.ready_check = None
+            await self.emit("/lol-matchmaking/v1/ready-check", None, "Delete")
+            self.phase = "Matchmaking"
+            await self.emit("/lol-gameflow/v1/gameflow-phase", self.phase)
+            await asyncio.sleep(5)
+
+    async def start_champ_select(self) -> None:
+        if self.session:
+            return
+        self.ready_check = None
+        await self.emit("/lol-matchmaking/v1/ready-check", None, "Delete")
+        self.phase = "ChampSelect"
+        await self.emit("/lol-gameflow/v1/gameflow-phase", self.phase)
+        self.session = make_session(self.champ_ids)
+        self.start_turn(30)
+        await self.push_session()
+
+    def taken(self) -> set[int]:
+        return {a["championId"] for g in self.session["actions"] for a in g if a["completed"] and a["championId"]}
+
+    def available(self) -> list[int]:
+        taken = self.taken()
+        return [c for c in self.champ_ids if c not in taken]
+
+    async def push_session(self) -> None:
+        left = max(0.0, self.turn_deadline - asyncio.get_running_loop().time())
+        self.session["timer"]["adjustedTimeLeftInPhase"] = int(left * 1000)
+        await self.emit("/lol-champ-select/v1/session", copy.deepcopy(self.session))
+
+    def current_group(self) -> list[dict] | None:
+        for group in self.session["actions"]:
+            if any(not a["completed"] for a in group):
+                return group
+        return None
+
+    async def run_champ_select(self) -> None:
+        import random
+
+        while self.session:
+            group = self.current_group()
+            if group is None:
+                self.session["timer"]["phase"] = "FINALIZATION"
+                self.start_turn(15)
+                await self.push_session()
+                await asyncio.sleep(15)
+                break
+            for a in group:
+                a["isInProgress"] = not a["completed"]
+            self.start_turn(30)
+            await self.push_session()
+            for _ in range(60):  # up to 30 s per turn
+                await asyncio.sleep(0.5)
+                for a in group:
+                    if a["actorCellId"] != 2 and not a["completed"] and random.random() < 0.15:
+                        a["championId"] = random.choice(self.available())
+                        a["completed"], a["isInProgress"] = True, False
+                        self.sync_team(a)
+                        await self.push_session()
+                if all(a["completed"] for a in group):
+                    break
+            for a in group:  # time ran out: complete whatever is left
+                if not a["completed"]:
+                    a["completed"], a["isInProgress"] = True, False
+                    if a["type"] == "pick" and not a["championId"]:
+                        a["championId"] = random.choice(self.available())
+                    self.sync_team(a)
+            await self.push_session()
+        self.session = None
+        await self.emit("/lol-champ-select/v1/session", None, "Delete")
+
+    def sync_team(self, action: dict) -> None:
+        if action["type"] != "pick":
+            return
+        for p in self.session["myTeam"] + self.session["theirTeam"]:
+            if p["cellId"] == action["actorCellId"]:
+                p["championId"] = action["championId"]
+
+    async def champ_select_request(self, method: str, path: str, body: Any) -> Any:
+        if not self.session:
+            raise LcuError("No active delegate", 404)
+        if path.endswith("/pickable-champion-ids") or path.endswith("/bannable-champion-ids"):
+            return self.available()
+        if path == "/lol-champ-select/v1/session":
+            return self.session
+        if path == "/lol-champ-select/v1/session/my-selection":
+            me = self.session["myTeam"][2]
+            me["spell1Id"], me["spell2Id"] = body["spell1Id"], body["spell2Id"]
+            await self.push_session()
+            return None
+        if "/actions/" in path:
+            action_id = int(path.split("/actions/")[1].split("/")[0])
+            action = next(a for g in self.session["actions"] for a in g if a["id"] == action_id)
+            if path.endswith("/complete"):
+                if not action["isInProgress"]:
+                    raise LcuError("Action is not in progress", 500)
+                if action["championId"] in self.taken():
+                    raise LcuError("Champion already picked or banned", 500)
+                action["completed"], action["isInProgress"] = True, False
+                self.sync_team(action)
+            else:
+                action["championId"] = body["championId"]
+                if action["type"] == "pick":
+                    key = "championId" if action["isInProgress"] else "championPickIntent"
+                    self.session["myTeam"][2][key] = body["championId"]
+            await self.push_session()
+            return None
+        raise LcuError("Not found", 404)
+
+
+async def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)-7s %(name)s: %(message)s")
+    ensure_config_file()
+    try:
+        config = load_config()
+    except ConfigError as exc:
+        print(exc)
+        return
+    config.server.host = "127.0.0.1"
+    config.ntfy.enabled = False
+
+    assets = RealClientAssets()
+    try:
+        champs = json.loads(assets.get("/lol-game-data/assets/v1/champion-summary.json")[0])
+        spells = json.loads(assets.get("/lol-game-data/assets/v1/summoner-spells.json")[0])
+    except LcuError:
+        print("League-Client läuft nicht: Demo mit wenigen Champions und ohne Icons.")
+        champs, spells = FALLBACK_CHAMPS, FALLBACK_SPELLS
+
+    bus = EventBus()
+
+    class _Notifier:
+        async def ready_check(self, auto_accept: bool) -> None:
+            print("(Demo) Push: Match gefunden")
+
+    lcu = DemoLcu(bus, assets, champs, spells)
+    controller = Controller(config, lcu, bus, _Notifier())
+    for cls in FEATURES:
+        controller.add_feature(cls)
+    await controller.on_status(ConnectionStatus.CONNECTED)
+
+    url = f"http://127.0.0.1:{config.server.port}/?token={config.server.token}"
+    print(f"\nDemo läuft: {url}\nIn ein paar Sekunden kommt ein Ready-Check. Beenden mit Strg+C.\n")
+    server = uvicorn.Server(uvicorn.Config(create_app(controller, start_controller=False), host="127.0.0.1",
+                                           port=config.server.port, log_level="warning"))
+    await asyncio.gather(server.serve(), lcu.run())
+
+
+if __name__ == "__main__":
+    try:
+        asyncio.run(main())
+    except KeyboardInterrupt:
+        pass

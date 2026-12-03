@@ -1,0 +1,511 @@
+"use strict";
+
+// --- constants ---------------------------------------------------------
+
+const GAMEFLOW_LABELS = {
+  None: "Startbildschirm",
+  Lobby: "Lobby",
+  Matchmaking: "In der Warteschlange",
+  CheckedIntoTournament: "Clash",
+  ReadyCheck: "Match gefunden",
+  ChampSelect: "Champion-Auswahl",
+  GameStart: "Spiel startet",
+  InProgress: "Im Spiel",
+  Reconnect: "Reconnect nötig",
+  WaitingForStats: "Warte auf Statistiken",
+  PreEndOfGame: "Spielende",
+  EndOfGame: "Spielende",
+  FailedToLaunch: "Spielstart fehlgeschlagen",
+  TerminatedInError: "Fehler",
+};
+
+const IDLE_TEXT = {
+  None: ["🏠", "Bereit", "Starte eine Queue im Client. Bei einem Match bekommst du eine Push-Nachricht."],
+  Lobby: ["👥", "In der Lobby", "Starte die Suche im Client."],
+  Matchmaking: ["🔎", "Suche läuft …", "Sobald ein Match gefunden wird, erscheint hier der Annehmen-Button."],
+  GameStart: ["⚔️", "Spiel startet", "Viel Erfolg!"],
+  InProgress: ["⚔️", "Im Spiel", "Viel Erfolg!"],
+  WaitingForStats: ["📊", "Warte auf Statistiken", ""],
+  PreEndOfGame: ["🏁", "Spielende", ""],
+  EndOfGame: ["🏁", "Spielende", "Zurück in die Lobby, um weiterzuspielen."],
+  Reconnect: ["🔌", "Reconnect nötig", "Am PC im Client auf „Erneut verbinden“ klicken."],
+};
+
+const POSITIONS = { top: "Top", jungle: "Jungle", middle: "Mid", bottom: "ADC", utility: "Support" };
+
+const CS_PHASES = { PLANNING: "Planung", BAN_PICK: "Bann & Pick", FINALIZATION: "Finale Phase", GAME_STARTING: "Spiel startet" };
+
+// --- helpers -----------------------------------------------------------
+
+const $ = (id) => document.getElementById(id);
+const asset = (path) => "/api/asset?path=" + encodeURIComponent(path);
+const champIcon = (id) => asset(`/lol-game-data/assets/v1/champion-icons/${id}.png`);
+
+function fmtTime(seconds) {
+  const s = Math.max(0, Math.floor(seconds));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
+function show(viewId) {
+  for (const v of document.querySelectorAll(".view")) v.classList.toggle("hidden", v.id !== viewId);
+}
+
+let toastTimer = null;
+function toast(message, kind = "error") {
+  const el = $("toast");
+  el.textContent = message;
+  el.className = "toast" + (kind === "info" ? " info" : "");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.add("hidden"), 4000);
+}
+
+// --- app state -----------------------------------------------------------
+
+const app = {
+  ws: null,
+  online: false,
+  state: null,
+  stateAt: 0, // performance.now() when the state arrived
+  gameData: null,
+  gameDataVersion: -1,
+  champsById: new Map(),
+  spellsById: new Map(),
+  gridButtons: new Map(), // champion id -> button
+  selected: 0, // locally selected champion (optimistic)
+  selectedFor: null, // action id the selection belongs to
+  onlyAvailable: true,
+  sheetSlot: 0,
+  nextId: 1,
+  pending: new Map(),
+  lastReadyActive: false,
+};
+
+// --- WebSocket ------------------------------------------------------------
+
+let retryDelay = 500;
+let retryTimer = null;
+
+function connect() {
+  if (app.ws) return;
+  clearTimeout(retryTimer);
+  const proto = location.protocol === "https:" ? "wss" : "ws";
+  const ws = new WebSocket(`${proto}://${location.host}/ws`);
+  app.ws = ws;
+
+  ws.onopen = () => {
+    app.online = true;
+    retryDelay = 500;
+  };
+  ws.onmessage = (ev) => {
+    const msg = JSON.parse(ev.data);
+    if (msg.type === "state") onState(msg);
+    else if (msg.type === "result") onResult(msg);
+  };
+  ws.onclose = (ev) => {
+    app.online = false;
+    app.ws = null;
+    if (ev.code === 4401) {
+      location.reload(); // cookie missing/invalid -> login page
+      return;
+    }
+    render();
+    retryTimer = setTimeout(connect, retryDelay);
+    retryDelay = Math.min(retryDelay * 2, 5000);
+  };
+}
+
+function send(feature, action, payload = {}) {
+  if (!app.ws || app.ws.readyState !== WebSocket.OPEN) {
+    toast("Keine Verbindung zum PC.");
+    return Promise.resolve({ ok: false });
+  }
+  const id = app.nextId++;
+  app.ws.send(JSON.stringify({ type: "action", id, feature, action, payload }));
+  return new Promise((resolve) => app.pending.set(id, resolve));
+}
+
+function onResult(msg) {
+  const resolve = app.pending.get(msg.id);
+  app.pending.delete(msg.id);
+  if (!msg.ok && msg.error) toast(msg.error);
+  if (resolve) resolve(msg);
+}
+
+function onState(msg) {
+  app.state = msg;
+  app.stateAt = performance.now();
+  if (msg.game_data_version !== app.gameDataVersion && msg.connection.status === "connected") {
+    loadGameData(msg.game_data_version);
+  }
+  render();
+}
+
+async function loadGameData(version) {
+  app.gameDataVersion = version;
+  try {
+    const resp = await fetch("/api/game-data", { cache: "no-store" });
+    if (!resp.ok) throw new Error(resp.status);
+    app.gameData = await resp.json();
+  } catch (e) {
+    app.gameDataVersion = -1; // retry with the next state
+    return;
+  }
+  app.champsById = new Map(app.gameData.champions.map((c) => [c.id, c]));
+  app.spellsById = new Map(app.gameData.spells.map((s) => [s.id, s]));
+  buildGrid();
+  render();
+}
+
+// --- rendering ------------------------------------------------------------
+
+function render() {
+  const s = app.state;
+  const dot = $("conn-dot");
+
+  if (!app.online || !s) {
+    dot.className = "dot bad";
+    $("phase-label").textContent = "Keine Verbindung zum PC";
+    $("queue-timer").textContent = "";
+    show("view-offline");
+    return;
+  }
+
+  const conn = s.connection.status;
+  if (conn !== "connected") {
+    dot.className = "dot wait";
+    $("phase-label").textContent = s.connection.message;
+    $("queue-timer").textContent = "";
+    $("waiting-title").textContent = s.connection.message;
+    show("view-waiting");
+    return;
+  }
+
+  dot.className = "dot ok";
+  const f = s.features;
+  const flow = f.gameflow || {};
+  const queue = flow.queue_name ? ` · ${flow.queue_name}` : "";
+  $("phase-label").textContent = (GAMEFLOW_LABELS[flow.phase] || flow.phase || "Verbunden") + queue;
+
+  if (f.ready_check && f.ready_check.active) {
+    renderReady(f.ready_check);
+    show("view-ready");
+  } else if (f.champ_select && f.champ_select.active) {
+    renderChamp(f.champ_select);
+    show("view-champ");
+  } else {
+    const [icon, title, text] = IDLE_TEXT[flow.phase] || ["🎮", GAMEFLOW_LABELS[flow.phase] || "Verbunden", ""];
+    $("idle-icon").textContent = icon;
+    $("idle-title").textContent = title;
+    $("idle-text").textContent = text;
+    show("view-idle");
+  }
+
+  const readyActive = !!(f.ready_check && f.ready_check.active);
+  if (readyActive && !app.lastReadyActive && navigator.vibrate) navigator.vibrate([300, 150, 300]);
+  app.lastReadyActive = readyActive;
+
+  tick();
+}
+
+function renderReady(rc) {
+  const accepted = rc.player_response === "Accepted";
+  const declined = rc.player_response === "Declined";
+  const acceptBtn = $("btn-accept");
+  acceptBtn.textContent = accepted ? "✓ Angenommen" : "Annehmen";
+  acceptBtn.classList.toggle("done", accepted);
+  acceptBtn.disabled = accepted;
+  $("btn-decline").disabled = declined;
+  $("ready-status").textContent = accepted
+    ? "Warte auf die anderen Spieler …"
+    : declined
+      ? "Abgelehnt"
+      : rc.auto_accept
+        ? "Auto-Accept ist an – wird gleich angenommen."
+        : "";
+}
+
+function slotHtml(p) {
+  const champ = p.champion_id ? app.champsById.get(p.champion_id) : null;
+  const img = p.champion_id
+    ? `<img class="${p.intent ? "intent" : ""}" src="${champIcon(p.champion_id)}" alt="">`
+    : `<div class="empty"></div>`;
+  const pos = POSITIONS[p.position] || "";
+  const name = p.is_me ? "Du" : champ ? champ.name : p.name || "";
+  return `<div class="slot${p.acting ? " acting" : ""}${p.is_me ? " me" : ""}">${img}
+    <div class="meta"><span class="pos">${pos}</span><span class="nm">${escapeHtml(name)}</span></div></div>`;
+}
+
+function escapeHtml(text) {
+  return String(text).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+}
+
+function setHtml(el, html) {
+  // avoid re-creating images (and flicker) when nothing changed
+  if (el.dataset.html !== html) {
+    el.innerHTML = html;
+    el.dataset.html = html;
+  }
+}
+
+function renderChamp(cs) {
+  const me = cs.me;
+  const action = me.action;
+  const turn = cs.turn;
+
+  $("cs-phase").textContent = CS_PHASES[cs.phase] || cs.phase;
+  const turnEl = $("cs-turn");
+  let turnText;
+  let turnClass = "";
+  if (cs.phase === "FINALIZATION") turnText = "Zauber & Runen anpassen";
+  else if (cs.phase === "PLANNING") turnText = "Pick-Absicht wählen";
+  else if (cs.phase === "GAME_STARTING") turnText = "Gleich geht's los";
+  else if (turn.mine) {
+    turnText = turn.type === "ban" ? "Du bist dran: Bannen!" : "Du bist dran: Wählen!";
+    turnClass = "mine";
+  } else if (turn.ally) turnText = turn.type === "ban" ? "Dein Team bannt" : "Dein Team wählt";
+  else if (turn.type) {
+    turnText = turn.type === "ban" ? "Gegner bannt" : "Gegner wählt";
+    turnClass = "enemy";
+  } else turnText = "Warte …";
+  turnEl.textContent = turnText;
+  turnEl.className = "cs-turn " + turnClass;
+
+  setHtml($("team-ally"), cs.my_team.map(slotHtml).join(""));
+  setHtml($("team-enemy"), cs.their_team.map(slotHtml).join(""));
+  setHtml($("bans-ally"), cs.bans.ally.map((id) => `<img src="${champIcon(id)}" alt="">`).join(""));
+  setHtml($("bans-enemy"), cs.bans.enemy.map((id) => `<img src="${champIcon(id)}" alt="">`).join(""));
+
+  // Selection: reset the local choice when the action changes, otherwise follow the server
+  const actionKey = action ? action.id : me.can_set_intent ? "intent" : null;
+  if (actionKey !== app.selectedFor) {
+    app.selectedFor = actionKey;
+    app.selected = action ? action.champion_id : 0;
+  } else if (action && action.champion_id && !app.selectedPending) {
+    app.selected = action.champion_id;
+  }
+
+  const isBan = action && action.type === "ban";
+  const available = new Set(isBan ? cs.bannable : cs.pickable);
+  const canChoose = !!action || me.can_set_intent;
+  updateGrid(available, canChoose, isBan);
+  $("picker").classList.toggle("hidden", !canChoose);
+  const hint = $("grid-hint");
+  hint.classList.toggle("hidden", canChoose);
+  hint.textContent = me.locked
+    ? "✓ Gelockt – warte auf die anderen."
+    : cs.phase === "FINALIZATION"
+      ? "Zauber kannst du unten noch ändern."
+      : "Warte, bis du dran bist …";
+
+  // dock
+  const lockBtn = $("btn-lock");
+  lockBtn.textContent = isBan ? "Bannen" : me.locked ? "Gelockt" : "Lock-in";
+  lockBtn.classList.toggle("ban", !!isBan);
+  lockBtn.disabled = !action || !app.selected;
+  const shownChamp = app.selected || me.champion_id;
+  const dockIcon = $("dock-icon");
+  if (shownChamp) {
+    const src = champIcon(shownChamp);
+    if (dockIcon.getAttribute("src") !== src) dockIcon.setAttribute("src", src);
+  } else dockIcon.removeAttribute("src");
+  const champ = app.champsById.get(shownChamp);
+  $("dock-name").textContent = champ ? champ.name : canChoose ? "Wählen" : "–";
+
+  renderSpell($("spell1"), me.spell1_id);
+  renderSpell($("spell2"), me.spell2_id);
+}
+
+function renderSpell(btn, spellId) {
+  const spell = app.spellsById.get(spellId);
+  const url = spell ? `url("${asset(spell.icon)}")` : "";
+  if (btn.dataset.url !== url) {
+    btn.style.backgroundImage = url;
+    btn.dataset.url = url;
+  }
+}
+
+// --- champion grid --------------------------------------------------------
+
+function buildGrid() {
+  const grid = $("grid");
+  grid.innerHTML = "";
+  app.gridButtons.clear();
+  const favIds = app.gameData.favorites || [];
+  const favSet = new Set(favIds);
+
+  const makeButton = (champ, fav) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "champ-btn" + (fav ? " fav" : "");
+    btn.dataset.id = champ.id;
+    btn.dataset.variant = champ.variant ? "1" : "0";
+    btn.dataset.offered = champ.variant ? "0" : "1";
+    btn.dataset.search = (champ.name + " " + champ.alias).toLowerCase();
+    btn.innerHTML = `<img loading="lazy" src="${champIcon(champ.id)}" alt=""><span>${escapeHtml(champ.name)}</span>`;
+    btn.addEventListener("click", () => onChampionTap(champ.id));
+    return btn;
+  };
+
+  if (favIds.length) {
+    const sep = document.createElement("div");
+    sep.className = "grid-sep";
+    sep.textContent = "★ Favoriten";
+    grid.appendChild(sep);
+    for (const id of favIds) {
+      const champ = app.champsById.get(id);
+      if (!champ) continue;
+      const btn = makeButton(champ, true);
+      grid.appendChild(btn);
+      app.gridButtons.set("fav-" + id, btn);
+    }
+    const sep2 = document.createElement("div");
+    sep2.className = "grid-sep";
+    sep2.textContent = "Alle Champions";
+    grid.appendChild(sep2);
+  }
+  for (const champ of app.gameData.champions) {
+    if (favSet.has(champ.id)) continue;
+    const btn = makeButton(champ, false);
+    grid.appendChild(btn);
+    app.gridButtons.set(champ.id, btn);
+  }
+  applySearch();
+}
+
+function updateGrid(available, canChoose, isBan) {
+  const grid = $("grid");
+  grid.classList.toggle("ban-mode", !!isBan);
+  // an empty list means "unknown" (not loaded yet) - don't grey out everything
+  const known = available.size > 0;
+  for (const btn of app.gridButtons.values()) {
+    const id = Number(btn.dataset.id);
+    const ok = canChoose && (!known || available.has(id));
+    // mode variants (e.g. Jade_Ahri) only show up when the current mode offers them
+    btn.dataset.offered = btn.dataset.variant === "1" && !available.has(id) ? "0" : "1";
+    btn.classList.toggle("unavailable", !ok);
+    btn.dataset.available = ok ? "1" : "0";
+    btn.classList.toggle("selected", id === app.selected);
+  }
+  applySearch();
+}
+
+function applySearch() {
+  const q = $("search").value.trim().toLowerCase();
+  for (const btn of app.gridButtons.values()) {
+    const matches = !q || btn.dataset.search.includes(q);
+    const availOk = !app.onlyAvailable || btn.dataset.available !== "0";
+    btn.classList.toggle("hidden", !(matches && availOk && btn.dataset.offered === "1"));
+  }
+  for (const sep of document.querySelectorAll(".grid-sep")) sep.classList.toggle("hidden", !!q);
+}
+
+async function onChampionTap(id) {
+  app.selected = id;
+  app.selectedPending = true;
+  render();
+  const result = await send("champ_select", "hover", { champion_id: id });
+  app.selectedPending = false;
+  if (!result.ok) render();
+}
+
+// --- spells sheet -----------------------------------------------------------
+
+function openSheet(slot) {
+  const cs = app.state && app.state.features.champ_select;
+  if (!cs || !cs.active) return;
+  app.sheetSlot = slot;
+  const current = slot === 1 ? cs.me.spell1_id : cs.me.spell2_id;
+  $("sheet-slot").textContent = slot === 1 ? "(D)" : "(F)";
+  const ids = cs.spells && cs.spells.length ? cs.spells : [...app.spellsById.keys()];
+  $("sheet-spells").innerHTML = ids
+    .map((id) => app.spellsById.get(id))
+    .filter(Boolean)
+    .map(
+      (sp) => `<button type="button" class="sheet-spell${sp.id === current ? " current" : ""}" data-id="${sp.id}">
+        <img src="${asset(sp.icon)}" alt=""><span>${escapeHtml(sp.name)}</span></button>`
+    )
+    .join("");
+  $("sheet").classList.remove("hidden");
+}
+
+async function chooseSpell(id) {
+  const cs = app.state.features.champ_select;
+  let s1 = cs.me.spell1_id;
+  let s2 = cs.me.spell2_id;
+  if (app.sheetSlot === 1) {
+    if (id === s2) s2 = s1; // swap like the client does
+    s1 = id;
+  } else {
+    if (id === s1) s1 = s2;
+    s2 = id;
+  }
+  $("sheet").classList.add("hidden");
+  await send("champ_select", "spells", { spell1_id: s1, spell2_id: s2 });
+}
+
+// --- timers -------------------------------------------------------------------
+
+function tick() {
+  const s = app.state;
+  if (!s || !app.online) return;
+  const elapsed = (performance.now() - app.stateAt) / 1000;
+  const f = s.features;
+
+  const search = f.gameflow && f.gameflow.search;
+  $("queue-timer").textContent = search ? fmtTime(search.time_in_queue + elapsed) : "";
+
+  const rc = f.ready_check;
+  if (rc && rc.active) {
+    const left = Math.max(0, rc.remaining - elapsed);
+    $("ready-seconds").textContent = Math.ceil(left);
+    const ring = $("ring-fg");
+    ring.style.strokeDashoffset = String(326.73 * (1 - left / rc.duration));
+    ring.classList.toggle("urgent", left < 4);
+  }
+
+  const cs = f.champ_select;
+  if (cs && cs.active) {
+    const left = Math.max(0, cs.time_left_ms / 1000 - elapsed);
+    const timeEl = $("cs-time");
+    timeEl.textContent = Math.ceil(left);
+    timeEl.classList.toggle("urgent", left < 8 && cs.turn.mine);
+    const pct = cs.total_time_ms ? Math.min(100, (left * 1000 * 100) / cs.total_time_ms) : 0;
+    $("cs-timebar").style.width = pct + "%";
+  }
+}
+
+// --- wiring -----------------------------------------------------------------
+
+$("btn-accept").addEventListener("click", () => send("ready_check", "accept"));
+$("btn-decline").addEventListener("click", () => send("ready_check", "decline"));
+$("btn-lock").addEventListener("click", async () => {
+  const btn = $("btn-lock");
+  btn.disabled = true;
+  const result = await send("champ_select", "lock", app.selected ? { champion_id: app.selected } : {});
+  if (!result.ok) render();
+});
+$("search").addEventListener("input", applySearch);
+$("btn-only-available").addEventListener("click", (ev) => {
+  app.onlyAvailable = !app.onlyAvailable;
+  ev.currentTarget.classList.toggle("active", app.onlyAvailable);
+  applySearch();
+});
+$("spell1").addEventListener("click", () => openSheet(1));
+$("spell2").addEventListener("click", () => openSheet(2));
+$("sheet-close").addEventListener("click", () => $("sheet").classList.add("hidden"));
+$("sheet").addEventListener("click", (ev) => {
+  if (ev.target.id === "sheet") $("sheet").classList.add("hidden");
+});
+$("sheet-spells").addEventListener("click", (ev) => {
+  const btn = ev.target.closest(".sheet-spell");
+  if (btn) chooseSpell(Number(btn.dataset.id));
+});
+
+// reconnect immediately when the phone wakes up / app comes to front
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && !app.ws) connect();
+});
+
+setInterval(tick, 200);
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+connect();

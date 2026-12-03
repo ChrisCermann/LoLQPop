@@ -104,7 +104,7 @@ class LcuConnection:
                 await self._connect_and_listen(creds)
                 log.info("LCU WebSocket closed")
             except (aiohttp.ClientError, OSError, asyncio.TimeoutError) as exc:
-                log.debug("LCU connection failed: %s", exc)
+                log.warning("LCU connection failed: %s", exc)
             finally:
                 await self._close_session()
             await self._set_status(ConnectionStatus.WAITING)
@@ -117,20 +117,23 @@ class LcuConnection:
 
     async def _connect_and_listen(self, creds: Credentials) -> None:
         token = base64.b64encode(f"riot:{creds.password}".encode()).decode()
-        session = aiohttp.ClientSession(headers={"Authorization": f"Basic {token}"})
-        self._session, self._creds = session, creds
+        headers = {"Authorization": f"Basic {token}"}
+        self._session, self._creds = aiohttp.ClientSession(headers=headers), creds
 
         await self._wait_until_ready()
-        async with session.ws_connect(creds.ws_url, ssl=False) as ws:
-            await ws.send_json(subscribe_message())
-            await self._set_status(ConnectionStatus.CONNECTED)
-            async for msg in ws:
-                if msg.type == aiohttp.WSMsgType.TEXT:
-                    event = parse_wamp_message(msg.data)
-                    if event is not None:
-                        await self._bus.publish(event)
-                elif msg.type in (aiohttp.WSMsgType.ERROR, aiohttp.WSMsgType.CLOSED):
-                    break
+        # Separate session for the socket: the client answers 404 when the upgrade
+        # comes over a reused keep-alive connection. It also requires the "wamp" subprotocol.
+        async with aiohttp.ClientSession(headers=headers) as ws_session:
+            async with ws_session.ws_connect(creds.ws_url, ssl=False, protocols=("wamp",)) as ws:
+                await ws.send_json(subscribe_message())
+                await self._set_status(ConnectionStatus.CONNECTED)
+                async for msg in ws:
+                    if msg.type == aiohttp.WSMsgType.TEXT:
+                        event = parse_wamp_message(msg.data)
+                        if event is not None:
+                            await self._bus.publish(event)
+                    elif msg.type in (aiohttp.WSMsgType.ERROR, aiohttp.WSMsgType.CLOSED):
+                        break
 
     async def _wait_until_ready(self) -> None:
         """The client opens its port before the API is usable, so probe first."""

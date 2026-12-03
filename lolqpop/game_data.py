@@ -14,6 +14,8 @@ log = logging.getLogger(__name__)
 CHAMPION_SUMMARY = "/lol-game-data/assets/v1/champion-summary.json"
 SUMMONER_SPELLS = "/lol-game-data/assets/v1/summoner-spells.json"
 DEFAULT_GAME_MODE = "CLASSIC"
+# Regular champions have ids below 1000, special game modes add copies above
+VARIANT_ID_START = 10000
 
 
 @dataclass(frozen=True)
@@ -25,6 +27,11 @@ class Champion:
     @property
     def icon(self) -> str:
         return f"/lol-game-data/assets/v1/champion-icons/{self.id}.png"
+
+    @property
+    def variant(self) -> bool:
+        """Mode-specific copies like 'Jade_Ahri' (id 60103) of a regular champion."""
+        return self.id >= VARIANT_ID_START
 
 
 @dataclass(frozen=True)
@@ -82,6 +89,8 @@ class GameData:
         """Map configured names/aliases to champion ids, keeping the config order."""
         lookup: dict[str, int] = {}
         for champ in self.champions.values():
+            if champ.variant:
+                continue
             lookup[_normalize(champ.name)] = champ.id
             lookup[_normalize(champ.alias)] = champ.id
         result: list[int] = []
@@ -97,7 +106,7 @@ class GameData:
         return {
             "version": self.version,
             "champions": [
-                {"id": c.id, "name": c.name, "alias": c.alias, "icon": c.icon}
+                {"id": c.id, "name": c.name, "alias": c.alias, "icon": c.icon, "variant": c.variant}
                 for c in sorted(self.champions.values(), key=lambda c: c.name)
             ],
             "favorites": self.resolve_favorites(favorites),

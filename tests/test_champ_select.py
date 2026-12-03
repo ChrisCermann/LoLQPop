@@ -214,8 +214,10 @@ def test_favorites_resolution():
             {"id": 145, "name": "Kai'Sa", "alias": "Kaisa"},
             {"id": 21, "name": "Miss Fortune", "alias": "MissFortune"},
             {"id": 62, "name": "Wukong", "alias": "MonkeyKing"},
+            {"id": 60062, "name": "Wukong", "alias": "Jade_MonkeyKing"},
         ],
         [],
     )
     assert gd.resolve_favorites(["kaisa", "Miss Fortune", "MonkeyKing", "Unknown", "Kai'Sa"]) == [145, 21, 62]
     assert -1 not in gd.champions
+    assert gd.champions[60062].variant and not gd.champions[62].variant

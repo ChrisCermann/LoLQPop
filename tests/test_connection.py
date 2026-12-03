@@ -31,7 +31,9 @@ def make_app(received: list, shutdown: asyncio.Event) -> web.Application:
         return web.json_response({"errorCode": "RPC_ERROR", "message": "Not attached to a matchmaking queue."}, status=404)
 
     async def ws_handler(request):
-        ws = web.WebSocketResponse()
+        if "wamp" not in request.headers.get("Sec-WebSocket-Protocol", ""):
+            return web.Response(status=404)  # like the real client
+        ws = web.WebSocketResponse(protocols=("wamp",))
         await ws.prepare(request)
         msg = await ws.receive()
         received.append(msg.json() if msg.type == WSMsgType.TEXT else None)
