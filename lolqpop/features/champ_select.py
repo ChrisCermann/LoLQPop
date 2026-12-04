@@ -32,6 +32,10 @@ DODGE_URI = (
     "&args=%5B%22%22%2C%22teambuilder-draft%22%2C%22quitV2%22%2C%22%22%5D"
 )
 CUSTOM_CANCEL_URI = "/lol-lobby/v1/lobby/custom/cancel-champ-select"
+# What the client's own quit button uses (team builder champ select, also the new custom games)
+QUIT_URI = "/lol-lobby-team-builder/champ-select/v1/session/quit"
+# After leaving, check this many times (delay LOCK_CONFIRM_DELAY) whether champ select is really over
+LEAVE_CONFIRM_CHECKS = 6
 ASSET_PREFIX = "/lol-game-data/assets/"
 HEX_COLOR = re.compile(r"#[0-9a-fA-F]{3,8}")
 DEBUG_DUMP_PATH = APP_DIR / "champselect-debug.json"
@@ -606,5 +610,37 @@ class ChampSelectFeature(Feature):
         if payload.get("confirm") is not True:
             raise ActionError("Verlassen muss bestätigt werden.")
         custom = bool(session.get("isCustomGame"))
+        game_id = session.get("gameId")
         log.warning("Leaving champ select (%s)", "custom game" if custom else "dodge")
-        await self.ctx.lcu.request("POST", CUSTOM_CANCEL_URI if custom else DODGE_URI)
+        # cancel-champ-select answered OK in custom games while champ select went on and
+        # the game started anyway, so every way is checked against the client
+        attempts = [("session quit", QUIT_URI), ("custom cancel", CUSTOM_CANCEL_URI) if custom else ("quitV2", DODGE_URI)]
+        errors = []
+        for label, uri in attempts:
+            try:
+                await self.ctx.lcu.request("POST", uri)
+            except LcuError as exc:
+                log.warning("Leaving via %s failed: %s (HTTP %s)", label, exc.message, exc.status)
+                errors.append(exc.message)
+                continue
+            if await self._left_champ_select(game_id):
+                log.info("Left champ select via %s", label)
+                return
+            log.warning("Leaving via %s answered OK but champ select goes on", label)
+        self._dump_session(f"leave not confirmed: {errors or 'client accepted but stayed'}")
+        raise ActionError(
+            "Verlassen hat nicht geklappt, die Champion-Auswahl läuft weiter. Bitte am PC im Client verlassen."
+        )
+
+    async def _left_champ_select(self, game_id: Any) -> bool:
+        for _ in range(LEAVE_CONFIRM_CHECKS):
+            await asyncio.sleep(LOCK_CONFIRM_DELAY)
+            try:
+                session = await self.ctx.lcu.request("GET", SESSION_URI)
+            except LcuError as exc:
+                if exc.status == 404:
+                    return True  # no champ select any more
+                continue
+            if not isinstance(session, dict) or session.get("gameId") != game_id:
+                return True  # a different champ select (e.g. requeued after the dodge)
+        return False

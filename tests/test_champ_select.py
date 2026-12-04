@@ -11,6 +11,8 @@ from lolqpop.features.champ_select import (
     build_view,
 )
 
+from lolqpop.lcu import LcuError
+
 from .fakes import event, make_controller
 
 AHRI, LUX, JINX, ZED, YASUO, THRESH = 103, 99, 222, 238, 157, 412
@@ -303,24 +305,77 @@ def test_favorites_resolution():
     assert gd.champions[60062].variant and not gd.champions[62].variant
 
 
+def leave_client(lcu, session, leaves_via):
+    """Client that ends champ select only for the given request (others answer OK and do nothing)."""
+    state = {"left": False}
+
+    def get_session(_body):
+        if state["left"]:
+            raise LcuError("No active delegate", 404)
+        return session
+
+    def leave(_body):
+        state["left"] = True
+
+    lcu.on("GET", SESSION_URI, get_session)
+    lcu.on("POST", leaves_via, leave)
+    return state
+
+
 async def test_dodge_needs_confirmation():
-    from lolqpop.features.champ_select import DODGE_URI
+    from lolqpop.features.champ_select import QUIT_URI
 
     controller, lcu, _ = await started(SESSION_BAN_PHASE)
+    leave_client(lcu, SESSION_BAN_PHASE, QUIT_URI)
     assert (await controller.run_action("champ_select", "dodge", {}))["ok"] is False
     assert (await controller.run_action("champ_select", "dodge", {"confirm": "yes"}))["ok"] is False
-    assert lcu.calls_to("POST", DODGE_URI) == []
+    assert lcu.calls_to("POST", QUIT_URI) == []
     assert (await controller.run_action("champ_select", "dodge", {"confirm": True}))["ok"] is True
+    assert lcu.calls_to("POST", QUIT_URI) == [None]
+
+
+async def test_dodge_falls_back_to_quit_v2():
+    from lolqpop.features.champ_select import DODGE_URI, QUIT_URI
+
+    controller, lcu, _ = await started(SESSION_BAN_PHASE)
+    leave_client(lcu, SESSION_BAN_PHASE, DODGE_URI)
+    assert (await controller.run_action("champ_select", "dodge", {"confirm": True}))["ok"] is True
+    assert lcu.calls_to("POST", QUIT_URI) == [None]
     assert lcu.calls_to("POST", DODGE_URI) == [None]
     assert "quitV2" in __import__("urllib.parse").parse.unquote(DODGE_URI)
 
 
 async def test_leave_custom_game_champ_select():
-    from lolqpop.features.champ_select import CUSTOM_CANCEL_URI
+    from lolqpop.features.champ_select import CUSTOM_CANCEL_URI, QUIT_URI
 
-    controller, lcu, _ = await started(dict(SESSION_BAN_PHASE, isCustomGame=True))
+    session = dict(SESSION_BAN_PHASE, isCustomGame=True)
+    controller, lcu, _ = await started(session)
+    leave_client(lcu, session, CUSTOM_CANCEL_URI)
     assert (await controller.run_action("champ_select", "dodge", {"confirm": True}))["ok"] is True
+    assert lcu.calls_to("POST", QUIT_URI) == [None]
     assert lcu.calls_to("POST", CUSTOM_CANCEL_URI) == [None]
+
+
+async def test_leave_not_confirmed_reports_error(fast_lock_checks):
+    from lolqpop.features.champ_select import CUSTOM_CANCEL_URI, QUIT_URI
+
+    # seen in a real custom game: the client answers OK, but champ select goes on
+    session = dict(SESSION_BAN_PHASE, isCustomGame=True)
+    controller, lcu, _ = await started(session)
+    lcu.on("GET", SESSION_URI, session)
+    result = await controller.run_action("champ_select", "dodge", {"confirm": True})
+    assert result["ok"] is False and "Verlassen hat nicht geklappt" in result["error"]
+    assert lcu.calls_to("POST", QUIT_URI) == [None] and lcu.calls_to("POST", CUSTOM_CANCEL_URI) == [None]
+    assert fast_lock_checks.exists()  # session saved for analysis
+
+
+async def test_leave_counts_new_champ_select_as_left():
+    from lolqpop.features.champ_select import QUIT_URI
+
+    controller, lcu, _ = await started(SESSION_BAN_PHASE)
+    lcu.on("GET", SESSION_URI, dict(SESSION_BAN_PHASE, gameId=9999))
+    assert (await controller.run_action("champ_select", "dodge", {"confirm": True}))["ok"] is True
+    assert lcu.calls_to("POST", QUIT_URI) == [None]
 
 
 def planning_session():

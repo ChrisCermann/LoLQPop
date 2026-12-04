@@ -169,7 +169,9 @@ class DemoLcu:
             return None
         if path == "/lol-summoner/v1/current-summoner/rerollPoints":
             return {"numberOfRolls": self.rerolls, "maxRolls": 2}
-        if path.startswith("/lol-login/v1/session/invoke") and "quitV2" in path:
+        if path == "/lol-lobby-team-builder/champ-select/v1/session/quit" or (
+            path.startswith("/lol-login/v1/session/invoke") and "quitV2" in path
+        ):
             if self.session:
                 self.session = None  # run_champ_select notices and ends
             return None

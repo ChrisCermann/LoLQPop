@@ -721,7 +721,10 @@ $("btn-dodge").addEventListener("click", async () => {
     ? "Champion-Auswahl wirklich verlassen?"
     : "Champion-Auswahl wirklich verlassen (Dodge)?\n\nDas gibt eine Queue-Sperre und kostet in Ranked LP.";
   if (!window.confirm(question)) return;
+  const btn = $("btn-dodge");
+  btn.disabled = true; // leaving is checked against the client, takes a moment
   const result = await send("champ_select", "dodge", { confirm: true });
+  btn.disabled = false;
   if (result.ok) toast("Champion-Auswahl verlassen.", "info");
 });
 $("btn-search-cancel").addEventListener("click", () => send("lobby", "cancel_search"));
