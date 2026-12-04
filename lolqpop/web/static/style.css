@@ -339,6 +339,16 @@ body.rune-editing .view.champ { padding-bottom: calc(24px + var(--safe-bottom));
 .lm-name { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lobby-member.me .lm-name { color: var(--gold-hi); }
 .lobby-invite { padding: 6px 10px; color: var(--muted); }
+.lobby-member.bot img { border-radius: 10px; }
+.lobby-members .section-title { margin: 6px 0 0; }
+/* custom game form in the list sheet */
+.custom-form { display: flex; flex-direction: column; gap: 6px; padding: 4px 2px 8px; }
+.custom-mode { font-weight: 700; color: var(--gold-hi); margin-bottom: 6px; }
+.custom-form input {
+  font: inherit; font-size: 16px; padding: 12px; border-radius: 10px;
+  border: 1px solid var(--line); background: var(--panel-2); color: var(--text); margin-bottom: 6px;
+}
+.custom-form .btn { margin-top: 6px; }
 .lobby-status { min-height: 1.3em; margin: 4px 0 0; text-align: center; }
 .lobby-btn { margin-top: 4px; }
 #btn-search-start { min-height: 72px; font-size: 24px; }

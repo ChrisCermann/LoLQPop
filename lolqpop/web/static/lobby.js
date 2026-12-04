@@ -15,7 +15,7 @@ window.lobbyUI = (() => {
   };
   const STATUS_NAMES = { chat: "Online", away: "Abwesend", dnd: "Beschäftigt", ingame: "Im Spiel", mobile: "Mobil", offline: "Offline" };
   let lobbyState = {};
-  let sheetMode = null; // "queues" | "positions" | "friends"
+  let sheetMode = null; // "queues" | "custom" | "positions" | "friends"
   let positionSlot = 0;
 
   // --- received invitations (start screen and lobby) ---------------------------
@@ -80,7 +80,29 @@ window.lobbyUI = (() => {
       html += `<button type="button" class="list-item${current ? " current" : ""}" data-queue="${q.id}">
         <span>${escapeHtml(q.name)}</span>${q.ranked ? '<span class="tag">Ranked</span>' : ""}${current ? "<span>✓</span>" : ""}</button>`;
     }
+    const custom = lobbyState.custom_modes || [];
+    if (custom.length) {
+      html += '<div class="section-title">Benutzerdefiniert</div>';
+      for (const m of custom) {
+        html += `<button type="button" class="list-item" data-custom="${escapeHtml(m.key)}"><span>${escapeHtml(m.name)}</span><span>›</span></button>`;
+      }
+    }
     openSheet("queues", lobbyState.active ? "Modus ändern" : "Lobby erstellen", html);
+  }
+
+  // Custom game: name and optional password, then create
+  function openCustomForm(key) {
+    const mode = (lobbyState.custom_modes || []).find((m) => m.key === key);
+    if (!mode) return;
+    const html = `<form id="custom-form" class="custom-form" autocomplete="off" data-mode="${escapeHtml(key)}">
+        <div class="muted small">Modus</div><div class="custom-mode">${escapeHtml(mode.name)}</div>
+        <label class="muted small" for="custom-name">Name des Spiels</label>
+        <input id="custom-name" type="text" maxlength="30" value="LoLQPop" required>
+        <label class="muted small" for="custom-password">Passwort (optional)</label>
+        <input id="custom-password" type="text" maxlength="20" autocapitalize="off" spellcheck="false">
+        <button class="btn btn-accept" type="submit">Spiel erstellen</button>
+      </form>`;
+    openSheet("custom", "Benutzerdefiniertes Spiel", html);
   }
 
   function openPositions(slot) {
@@ -141,7 +163,10 @@ window.lobbyUI = (() => {
     const queue = ev.target.closest("[data-queue]");
     const position = ev.target.closest("[data-position]");
     const invite = ev.target.closest("[data-invite]");
-    if (queue) {
+    const custom = ev.target.closest("[data-custom]");
+    if (custom) {
+      openCustomForm(custom.dataset.custom);
+    } else if (queue) {
       closeSheet();
       const result = await send("lobby", "create_lobby", { queue_id: Number(queue.dataset.queue) });
       if (result.ok) app.runesOpen = false;
@@ -156,6 +181,24 @@ window.lobbyUI = (() => {
       const result = await send("lobby", "invite", { puuid: invite.dataset.invite });
       if (result.ok) invite.outerHTML = '<span class="muted small">Eingeladen</span>';
       else invite.disabled = false;
+    }
+  });
+
+  $("list-sheet-body").addEventListener("submit", async (ev) => {
+    if (ev.target.id !== "custom-form") return;
+    ev.preventDefault();
+    const form = ev.target;
+    const button = form.querySelector("button[type=submit]");
+    button.disabled = true;
+    const result = await send("lobby", "create_custom", {
+      mode: form.dataset.mode,
+      name: $("custom-name").value,
+      password: $("custom-password").value,
+    });
+    button.disabled = false;
+    if (result.ok) {
+      closeSheet();
+      app.runesOpen = false;
     }
   });
 

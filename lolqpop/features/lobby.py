@@ -15,6 +15,7 @@ SEARCH_URI = f"{LOBBY_URI}/matchmaking/search"
 POSITIONS_URI = f"{LOBBY_URI}/members/localMember/position-preferences"
 INVITE_URI = f"{LOBBY_URI}/invitations"
 RECEIVED_URI = "/lol-lobby/v2/received-invitations"
+CUSTOM_START_URI = "/lol-lobby/v1/lobby/custom/start-champ-select"
 QUEUES_URI = "/lol-game-queues/v1/queues"
 FRIENDS_URI = "/lol-chat/v1/friends"
 POSITIONS = ("TOP", "JUNGLE", "MIDDLE", "BOTTOM", "UTILITY", "FILL", "UNSELECTED")
@@ -58,6 +59,55 @@ def build_queues(raw: Any) -> list[dict[str, Any]]:
     for q in queues:
         del q["_prio"]
     return queues
+
+
+CUSTOM_NAME_MAX = 30
+CUSTOM_PASSWORD_MAX = 20
+PRACTICE_ALONE = "practice"  # key of the single-player practice tool entry
+
+
+def build_custom_modes(raw: Any) -> list[dict[str, Any]]:
+    """Custom game modes from the client's custom queues.
+
+    Each mode keeps what POST /lol-lobby/v2/lobby needs in "_config"; the app only sees key and name.
+    The practice tool is offered twice: alone (team size 1, like the client's own button) and with others.
+    """
+    modes = []
+    for q in raw if isinstance(raw, list) else []:
+        if not isinstance(q, dict) or not isinstance(q.get("id"), int) or not q.get("isCustom"):
+            continue
+        if q.get("queueAvailability") != "Available" or q.get("gameMode") in (None, "", "TFT"):
+            continue
+        mutator = (q.get("gameTypeConfig") or {}).get("id")
+        if not isinstance(mutator, int) or not isinstance(q.get("mapId"), int):
+            continue
+        config = {"queue_id": q["id"], "map_id": q["mapId"], "game_mode": q["gameMode"], "mutator_id": mutator, "team_size": 5}
+        name = q.get("description") or q.get("name") or str(q["id"])
+        if q["gameMode"] == "PRACTICETOOL":
+            modes.append({"key": PRACTICE_ALONE, "name": "Übungstool (allein)", "_config": config | {"team_size": 1}})
+        modes.append({"key": str(q["id"]), "name": name, "_config": config})
+    # practice tool first, then the Rift, then the rest, each by name
+    modes.sort(key=lambda m: (m["key"] != PRACTICE_ALONE, m["_config"]["map_id"] != 11, m["name"]))
+    return modes
+
+
+def custom_lobby_body(config: dict[str, Any], name: str, password: str) -> dict[str, Any]:
+    return {
+        "queueId": config["queue_id"],
+        "isCustom": True,
+        "customGameLobby": {
+            "lobbyName": name,
+            "lobbyPassword": password,
+            "configuration": {
+                "gameMode": config["game_mode"],
+                "mapId": config["map_id"],
+                "mutators": {"id": config["mutator_id"]},
+                "teamSize": config["team_size"],
+                "spectatorPolicy": "AllAllowed",
+                "gameServerRegion": "",
+            },
+        },
+    }
 
 
 def build_friends(raw: Any) -> list[dict[str, Any]]:
@@ -107,6 +157,7 @@ class LobbyFeature(Feature):
         self._lobby: dict[str, Any] | None = None
         self._names: dict[str, str] = {}  # puuid -> Riot ID, for members without a name field
         self._queues: list[dict[str, Any]] = []
+        self._custom_modes: list[dict[str, Any]] = []
         self._received: list[dict[str, Any]] = []
         self._notified_invites: set[str] = set()
         self._friends: list[dict[str, Any]] = []
@@ -126,7 +177,9 @@ class LobbyFeature(Feature):
 
     async def _load_queues(self) -> None:
         try:
-            self._queues = build_queues(await self.ctx.lcu.request("GET", QUEUES_URI))
+            raw = await self.ctx.lcu.request("GET", QUEUES_URI)
+            self._queues = build_queues(raw)
+            self._custom_modes = build_custom_modes(raw)
         except LcuError as exc:
             log.warning("Could not load queues: %s", exc.message)
 
@@ -220,27 +273,12 @@ class LobbyFeature(Feature):
 
     def state(self) -> dict[str, Any]:
         lobby = self._lobby
-        common = {"queues": self._queues, "received": self._received}
+        custom_modes = [{"key": m["key"], "name": m["name"]} for m in self._custom_modes]
+        common = {"queues": self._queues, "custom_modes": custom_modes, "received": self._received}
         if lobby is None:
             return {"active": False, **common}
-        local = self._local_key()
         config = lobby.get("gameConfig") or {}
-        members = []
-        for m in self._members(lobby):
-            icon = m.get("summonerIconId")
-            members.append(
-                {
-                    "name": self._display_name(m),
-                    "icon": PROFILE_ICON.format(icon) if isinstance(icon, int) else "",
-                    "leader": bool(m.get("isLeader")),
-                    "me": member_key(m) == local,
-                    "positions": [
-                        p.lower()
-                        for p in (m.get("firstPositionPreference"), m.get("secondPositionPreference"))
-                        if isinstance(p, str) and p and p != "UNSELECTED"
-                    ],
-                }
-            )
+        members = [self._member_entry(m) for m in self._members(lobby)]
         me = next((m for m in members if m["me"]), None)
         invitations = [
             {"name": i.get("toSummonerName") or self._names.get(str(i.get("toPuuid") or ""), ""), "state": i.get("state") or ""}
@@ -259,10 +297,41 @@ class LobbyFeature(Feature):
             "size": int(config.get("maxLobbySize") or 0),
             "queue_id": config.get("queueId") or 0,
             "is_custom": bool(config.get("isCustom")),
+            "custom": self._custom_state(config) if config.get("isCustom") else None,
             "show_positions": bool(config.get("showPositionSelector")),
             "invitations": invitations,
             "is_leader": bool(me and me["leader"]),
             "can_start": bool(lobby.get("canStartActivity")) and bool(me and me["leader"]),
+        }
+
+    def _member_entry(self, m: dict[str, Any]) -> dict[str, Any]:
+        icon = m.get("summonerIconId")
+        return {
+            "name": self._display_name(m),
+            "icon": PROFILE_ICON.format(icon) if isinstance(icon, int) and icon > 0 else "",
+            "leader": bool(m.get("isLeader")),
+            "me": member_key(m) == self._local_key(),
+            "positions": [
+                p.lower()
+                for p in (m.get("firstPositionPreference"), m.get("secondPositionPreference"))
+                if isinstance(p, str) and p and p != "UNSELECTED"
+            ],
+            "bot": bool(m.get("isBot")),
+            "bot_champion_id": m.get("botChampionId") or 0,
+        }
+
+    def _custom_state(self, config: dict[str, Any]) -> dict[str, Any]:
+        """Custom game: both teams (bots included) and spectators."""
+
+        def team(key: str) -> list[dict[str, Any]]:
+            return [self._member_entry(m) for m in config.get(key) or [] if isinstance(m, dict)]
+
+        return {
+            "name": config.get("customLobbyName") or "",
+            "mode": config.get("customMutatorName") or "",
+            "team_size": int(config.get("maxTeamSize") or 0),
+            "teams": [team("customTeam100"), team("customTeam200")],
+            "spectators": team("customSpectators"),
         }
 
     # --- actions -------------------------------------------------------
@@ -273,10 +342,41 @@ class LobbyFeature(Feature):
             raise ActionError("Du bist in keiner Lobby.")
         if not state["is_leader"]:
             raise ActionError("Nur der Lobby-Leiter kann die Suche starten.")
+        if state["is_custom"]:
+            await self._start_custom()
+            return
         if not state["can_start"]:
             raise ActionError("Die Suche kann gerade nicht gestartet werden (Positionen gewählt?).")
         log.info("Starting matchmaking search")
         await self.ctx.lcu.request("POST", SEARCH_URI)
+
+    async def _start_custom(self) -> None:
+        """Custom games have no matchmaking: the leader starts champ select directly."""
+        log.info("Starting custom game champ select")
+        result = await self.ctx.lcu.request("POST", CUSTOM_START_URI)
+        if isinstance(result, dict) and result.get("success") is False:
+            failed = [p for p in result.get("failedPlayers") or [] if isinstance(p, dict)]
+            log.warning("Custom game start failed: %s", [p.get("reason") for p in failed])
+            reasons = ", ".join(f"{p.get('summonerName') or 'Spieler'}: {p.get('reason') or '?'}" for p in failed)
+            raise ActionError("Das Spiel konnte nicht gestartet werden" + (f" ({reasons})." if reasons else "."))
+
+    async def action_create_custom(self, payload: dict[str, Any]) -> None:
+        """Open a custom game lobby (name, optional password, mode from the client's custom queues)."""
+        if not self._custom_modes:
+            await self._load_queues()
+        mode = next((m for m in self._custom_modes if m["key"] == payload.get("mode")), None)
+        if mode is None:
+            raise ActionError("Diesen Modus gibt es gerade nicht.")
+        name = str(payload.get("name") or "").strip()
+        password = str(payload.get("password") or "").strip()
+        if not name:
+            raise ActionError("Gib dem Spiel einen Namen.")
+        if len(name) > CUSTOM_NAME_MAX or len(password) > CUSTOM_PASSWORD_MAX:
+            raise ActionError(f"Name höchstens {CUSTOM_NAME_MAX}, Passwort höchstens {CUSTOM_PASSWORD_MAX} Zeichen.")
+        if self._lobby is not None and not self.state()["is_leader"]:
+            raise ActionError("Nur der Lobby-Leiter kann den Modus ändern.")
+        log.info("Creating custom lobby, mode %s", mode["key"])
+        await self.ctx.lcu.request("POST", LOBBY_URI, custom_lobby_body(mode["_config"], name, password))
 
     async def action_cancel_search(self, payload: dict[str, Any]) -> None:
         if self._lobby is None:

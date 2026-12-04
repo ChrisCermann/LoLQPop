@@ -192,6 +192,9 @@ class DemoLcu:
             raise LcuError("There is no available pickable subset champion data", 404)
         if path == "/lol-lobby/v2/lobby":
             return await self.lobby_request(method, body)
+        if path == "/lol-lobby/v1/lobby/custom/start-champ-select":
+            self.searching = True  # the run loop skips matchmaking and the ready check for custom games
+            return {"success": True, "failedPlayers": []}
         if path == "/lol-lobby/v2/lobby/members/localMember/position-preferences":
             me = self.lobby["localMember"]
             me["firstPositionPreference"], me["secondPositionPreference"] = body["firstPreference"], body["secondPreference"]
@@ -289,8 +292,16 @@ class DemoLcu:
             self.lobby = make_lobby()
             self.lobby["invitations"] = []
         queue = next((q for q in self.queues if q["id"] == body["queueId"]), {})
-        self.lobby["gameConfig"]["queueId"] = body["queueId"]
-        self.lobby["gameConfig"]["showPositionSelector"] = bool(queue.get("showPositionSelector"))
+        config = make_lobby()["gameConfig"] | {"queueId": body["queueId"], "showPositionSelector": bool(queue.get("showPositionSelector"))}
+        custom = body.get("customGameLobby")
+        if custom:  # custom game: two teams, me alone in team 1, a bot in team 2
+            team_size = custom["configuration"]["teamSize"]
+            config |= {"isCustom": True, "showPositionSelector": False, "maxLobbySize": team_size * 2, "maxTeamSize": team_size,
+                       "customLobbyName": custom["lobbyName"], "customMutatorName": queue.get("description", ""),
+                       "customTeam100": [self.lobby["localMember"]],
+                       "customTeam200": [{"isBot": True, "botChampionId": 22, "summonerName": "Ashe Bot"}] if team_size > 1 else [],
+                       "customSpectators": []}
+        self.lobby["gameConfig"] = config
         await self.emit("/lol-lobby/v2/lobby", copy.deepcopy(self.lobby))
         return copy.deepcopy(self.lobby)
 
@@ -305,9 +316,14 @@ class DemoLcu:
         if self.lobby is None:
             return
         self.lobby["invitations"] = [i for i in self.lobby["invitations"] if i["toPuuid"] != friend["puuid"]]
-        self.lobby["members"].append({"puuid": friend["puuid"], "gameName": friend["gameName"], "gameTag": friend["gameTag"],
-                                      "isLeader": False, "summonerIconId": friend["icon"],
-                                      "firstPositionPreference": "UTILITY", "secondPositionPreference": "BOTTOM"})
+        member = {"puuid": friend["puuid"], "gameName": friend["gameName"], "gameTag": friend["gameTag"],
+                  "isLeader": False, "summonerIconId": friend["icon"],
+                  "firstPositionPreference": "UTILITY", "secondPositionPreference": "BOTTOM"}
+        self.lobby["members"].append(member)
+        config = self.lobby["gameConfig"]
+        if config.get("isCustom"):
+            team = "customTeam100" if len(config["customTeam100"]) < config["maxTeamSize"] else "customTeam200"
+            config[team].append(member)
         await self.emit("/lol-lobby/v2/lobby", copy.deepcopy(self.lobby))
 
     async def invite_me(self) -> None:
@@ -334,6 +350,11 @@ class DemoLcu:
                 await asyncio.sleep(0.3)
             if self.lobby is None:
                 continue
+            if (self.lobby or {}).get("gameConfig", {}).get("isCustom"):
+                self.searching = False
+                await self.start_champ_select()
+                await self.run_champ_select_and_game()
+                continue
             await asyncio.sleep(3)
             if not self.searching:
                 continue
@@ -350,14 +371,17 @@ class DemoLcu:
                 await asyncio.sleep(1)
             while self.ready_check and self.ready_check["playerResponse"] == "Accepted" and not self.session:
                 await asyncio.sleep(0.2)
-            if self.session:
-                self.dodged = False
-                me = self.session["myTeam"][2]
-                await self.run_champ_select()
-                if not self.dodged:
-                    await self.play_game(me)
+            await self.run_champ_select_and_game()
             self.ready_check = None
             await self.emit("/lol-matchmaking/v1/ready-check", None, "Delete")
+
+    async def run_champ_select_and_game(self) -> None:
+        if self.session:
+            self.dodged = False
+            me = self.session["myTeam"][2]
+            await self.run_champ_select()
+            if not self.dodged:
+                await self.play_game(me)
 
     async def play_game(self, me: dict) -> None:
         """A very short "game", then the result screen with post game chat."""

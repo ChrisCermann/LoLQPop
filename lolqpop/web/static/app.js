@@ -277,19 +277,50 @@ function renderTeamStrip(cs) {
 
 // --- lobby ---------------------------------------------------------------------
 
+function lobbyMemberHtml(m, showPositions) {
+  if (m.bot) {
+    const champ = app.champsById.get(m.bot_champion_id);
+    const icon = m.bot_champion_id ? `<img src="${champIcon(m.bot_champion_id)}" alt="">` : `<div class="lm-noicon"></div>`;
+    return `<div class="lobby-member bot">${icon}<div class="lm-text"><div class="lm-name">🤖 ${escapeHtml(champ ? champ.name : "Bot")}</div>
+      <div class="muted small">Bot</div></div></div>`;
+  }
+  const icon = m.icon ? `<img src="${asset(m.icon)}" alt="">` : `<div class="lm-noicon"></div>`;
+  const pos = showPositions ? m.positions.map((p) => LOBBY_POSITIONS[p] || p).join(" / ") : "";
+  return `<div class="lobby-member${m.me ? " me" : ""}">${icon}
+    <div class="lm-text"><div class="lm-name">${m.leader ? "👑 " : ""}${escapeHtml(m.me ? `${m.name || "Du"} (Du)` : m.name || "Mitspieler")}</div>
+    <div class="muted small">${escapeHtml(pos)}</div></div></div>`;
+}
+
+const FREE_SLOT = '<div class="lobby-member empty">Freier Platz</div>';
+
+// Custom game: both teams with free slots, then spectators
+function customTeamsHtml(custom) {
+  const size = custom.team_size || 5;
+  let html = "";
+  custom.teams.forEach((team, i) => {
+    if (size === 1 && !team.length && i > 0) return; // practice tool alone: no empty second team
+    html +=`<div class="section-title">Team ${i + 1}</div>` + team.map((m) => lobbyMemberHtml(m, false)).join("");
+    for (let n = team.length; n < size; n++) html += FREE_SLOT;
+  });
+  if (custom.spectators.length) {
+    html += '<div class="section-title">Zuschauer</div>' + custom.spectators.map((m) => lobbyMemberHtml(m, false)).join("");
+  }
+  return html;
+}
+
 function renderLobby(lobby, flow) {
   const searching = flow.phase === "Matchmaking";
-  $("lobby-title").textContent = lobby.queue_name || flow.queue_name || (lobby.is_custom ? "Benutzerdefiniert" : "Lobby");
-  $("lobby-count").textContent = lobby.size ? `${lobby.members.length}/${lobby.size}` : "";
-  const members = lobby.members.map((m) => {
-    const icon = m.icon ? `<img src="${asset(m.icon)}" alt="">` : `<div class="lm-noicon"></div>`;
-    const pos = lobby.show_positions ? m.positions.map((p) => LOBBY_POSITIONS[p] || p).join(" / ") : "";
-    return `<div class="lobby-member${m.me ? " me" : ""}">${icon}
-      <div class="lm-text"><div class="lm-name">${m.leader ? "👑 " : ""}${escapeHtml(m.me ? `${m.name || "Du"} (Du)` : m.name || "Mitspieler")}</div>
-      <div class="muted small">${escapeHtml(pos)}</div></div></div>`;
-  });
-  for (let i = lobby.members.length; i < lobby.size; i++) members.push('<div class="lobby-member empty">Freier Platz</div>');
-  setHtml($("lobby-members"), members.join(""));
+  const custom = lobby.is_custom && lobby.custom;
+  $("lobby-title").textContent = custom
+    ? custom.name || "Benutzerdefiniert"
+    : lobby.queue_name || flow.queue_name || (lobby.is_custom ? "Benutzerdefiniert" : "Lobby");
+  $("lobby-count").textContent = custom ? custom.mode : lobby.size ? `${lobby.members.length}/${lobby.size}` : "";
+  if (custom) setHtml($("lobby-members"), customTeamsHtml(custom));
+  else {
+    const members = lobby.members.map((m) => lobbyMemberHtml(m, lobby.show_positions));
+    for (let i = lobby.members.length; i < lobby.size; i++) members.push(FREE_SLOT);
+    setHtml($("lobby-members"), members.join(""));
+  }
   setHtml(
     $("lobby-invites"),
     lobby.invitations.length
@@ -302,13 +333,19 @@ function renderLobby(lobby, flow) {
     ? search && search.estimated
       ? `Suche läuft … geschätzt ${fmtTime(search.estimated)}`
       : "Suche läuft …"
-    : lobby.is_leader
-      ? lobby.can_start
+    : custom
+      ? lobby.is_leader
         ? ""
-        : "Suche noch nicht möglich – sind alle Positionen gewählt?"
-      : "Nur der Lobby-Leiter kann die Suche starten.";
+        : "Nur der Lobby-Leiter kann das Spiel starten."
+      : lobby.is_leader
+        ? lobby.can_start
+          ? ""
+          : "Suche noch nicht möglich – sind alle Positionen gewählt?"
+        : "Nur der Lobby-Leiter kann die Suche starten.";
   $("btn-search-start").classList.toggle("hidden", searching || !lobby.is_leader);
-  $("btn-search-start").disabled = !lobby.can_start;
+  $("btn-search-start").textContent = custom ? "Spiel starten" : "Suche starten";
+  // custom games: the client checks the start itself and the error is shown
+  $("btn-search-start").disabled = !custom && !lobby.can_start;
   $("btn-search-cancel").classList.toggle("hidden", !searching);
   if (window.lobbyUI) lobbyUI.renderLobbyTools(lobby, searching);
 }

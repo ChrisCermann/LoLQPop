@@ -45,7 +45,8 @@ async def test_state():
     state = feature.state()
     assert state["active"] and state["size"] == 2 and state["queue_id"] == 420
     assert state["members"][0] == {"name": "Me#EUW", "icon": "/lol-game-data/assets/v1/profile-icons/29.jpg",
-                                   "leader": True, "me": True, "positions": ["middle"]}
+                                   "leader": True, "me": True, "positions": ["middle"],
+                                   "bot": False, "bot_champion_id": 0}
     friend = state["members"][1]
     assert friend["name"] == "Friend#1234"  # resolved by puuid
     assert friend["positions"] == ["utility", "bottom"] and friend["me"] is False
@@ -57,7 +58,7 @@ async def test_no_lobby():
     controller, lcu, _ = make_controller()
     feature = controller.features["lobby"]
     await feature.on_connect()  # GET answers 404
-    assert feature.state() == {"active": False, "queues": [], "received": []}
+    assert feature.state() == {"active": False, "queues": [], "custom_modes": [], "received": []}
 
 
 async def test_push_when_someone_joins():
@@ -119,11 +120,13 @@ async def test_actions_without_lobby():
 # --- lobby from the phone -------------------------------------------------------
 
 from lolqpop.features.lobby import (  # noqa: E402
+    CUSTOM_START_URI,
     FRIENDS_URI,
     INVITE_URI,
     POSITIONS_URI,
     QUEUES_URI,
     RECEIVED_URI,
+    build_custom_modes,
     build_friends,
     build_queues,
     received_uri,
@@ -258,3 +261,87 @@ async def test_invite_push_can_be_disabled():
     await feature.on_event(event(RECEIVED_URI, [INVITE]))
     await settle()
     assert notifier.lobby_invites == [] and len(feature.state()["received"]) == 1
+
+
+# --- custom games ---------------------------------------------------------------
+
+CUSTOM_QUEUES = [
+    {"id": 3100, "isCustom": True, "queueAvailability": "Available", "mapId": 11, "gameMode": "CLASSIC",
+     "description": "SR Blind Pick Custom", "gameTypeConfig": {"id": 19}},
+    {"id": 3140, "isCustom": True, "queueAvailability": "Available", "mapId": 11, "gameMode": "PRACTICETOOL",
+     "description": "Multiplayer Practice Tool Custom", "gameTypeConfig": {"id": 19}},
+    {"id": 3200, "isCustom": True, "queueAvailability": "Available", "mapId": 12, "gameMode": "ARAM",
+     "description": "Howling Abyss Blind Custom", "gameTypeConfig": {"id": 19}},
+    {"id": 3000, "isCustom": True, "queueAvailability": "Available", "mapId": 22, "gameMode": "TFT",
+     "description": "TFT Standard Custom", "gameTypeConfig": {"id": 19}},
+    {"id": 3150, "isCustom": True, "queueAvailability": "PlatformDisabled", "mapId": 11, "gameMode": "URF",
+     "description": "", "gameTypeConfig": {"id": 21}},
+]
+
+
+def test_build_custom_modes():
+    modes = build_custom_modes(QUEUES + CUSTOM_QUEUES)
+    assert [(m["key"], m["name"]) for m in modes] == [
+        ("practice", "Übungstool (allein)"),
+        ("3140", "Multiplayer Practice Tool Custom"),
+        ("3100", "SR Blind Pick Custom"),
+        ("3200", "Howling Abyss Blind Custom"),
+    ]
+    assert modes[0]["_config"]["team_size"] == 1 and modes[1]["_config"]["team_size"] == 5
+
+
+async def test_create_custom_game():
+    controller, lcu, _ = make_controller()
+    lcu.on("GET", QUEUES_URI, QUEUES + CUSTOM_QUEUES)
+    feature = controller.features["lobby"]
+    await feature.on_connect()
+    assert [m["key"] for m in feature.state()["custom_modes"]] == ["practice", "3140", "3100", "3200"]
+    assert "_config" not in feature.state()["custom_modes"][0]
+    ok = await controller.run_action("lobby", "create_custom", {"mode": "practice", "name": " Test ", "password": ""})
+    assert ok["ok"] is True
+    assert lcu.calls_to("POST", LOBBY_URI) == [{
+        "queueId": 3140,
+        "isCustom": True,
+        "customGameLobby": {
+            "lobbyName": "Test",
+            "lobbyPassword": "",
+            "configuration": {"gameMode": "PRACTICETOOL", "mapId": 11, "mutators": {"id": 19}, "teamSize": 1,
+                              "spectatorPolicy": "AllAllowed", "gameServerRegion": ""},
+        },
+    }]
+    for payload in ({"mode": "3000", "name": "x"}, {"mode": "3100", "name": "  "}, {"mode": "3100", "name": "x" * 31}):
+        assert (await controller.run_action("lobby", "create_custom", payload))["ok"] is False
+    assert len(lcu.calls_to("POST", LOBBY_URI)) == 1
+
+
+CUSTOM_LOBBY = copy.deepcopy(LOBBY)
+CUSTOM_LOBBY["gameConfig"] = {
+    "queueId": 3100, "isCustom": True, "maxLobbySize": 10, "maxTeamSize": 5, "showPositionSelector": False,
+    "customLobbyName": "Abend", "customMutatorName": "Blind Pick",
+    "customTeam100": [ME], "customTeam200": [{"isBot": True, "botChampionId": 22, "summonerName": "Ashe Bot"}],
+    "customSpectators": [],
+}
+
+
+async def test_custom_lobby_state_and_start():
+    controller, lcu, _, feature = await started(CUSTOM_LOBBY)
+    custom = feature.state()["custom"]
+    assert custom["name"] == "Abend" and custom["mode"] == "Blind Pick" and custom["team_size"] == 5
+    assert custom["teams"][0][0]["me"] is True
+    assert custom["teams"][1][0]["bot"] is True and custom["teams"][1][0]["bot_champion_id"] == 22
+    lcu.on("POST", CUSTOM_START_URI, {"success": True, "failedPlayers": []})
+    assert (await controller.run_action("lobby", "start_search", {}))["ok"] is True
+    assert lcu.calls_to("POST", CUSTOM_START_URI) == [None]
+    assert lcu.calls_to("POST", SEARCH_URI) == []  # no matchmaking for custom games
+
+
+async def test_custom_start_failure_is_reported():
+    controller, lcu, _, _ = await started(CUSTOM_LOBBY)
+    lcu.on("POST", CUSTOM_START_URI, {"success": False, "failedPlayers": [{"summonerName": "Bob", "reason": "NOT_READY"}]})
+    result = await controller.run_action("lobby", "start_search", {})
+    assert result == {"ok": False, "error": "Das Spiel konnte nicht gestartet werden (Bob: NOT_READY)."}
+
+
+async def test_normal_lobby_has_no_custom_state():
+    _, _, _, feature = await started()
+    assert feature.state()["custom"] is None
