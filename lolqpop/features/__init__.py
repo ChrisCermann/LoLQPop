@@ -3,11 +3,13 @@ create a Feature subclass in this package and append it to FEATURES."""
 
 from .base import ActionError, Feature, FeatureContext
 from .champ_select import ChampSelectFeature
+from .chat import ChatFeature
 from .gameflow import GameflowFeature
 from .lobby import LobbyFeature
 from .ready_check import ReadyCheckFeature
 from .runes import RunesFeature
 
-FEATURES: list[type[Feature]] = [GameflowFeature, LobbyFeature, ReadyCheckFeature, ChampSelectFeature, RunesFeature]
+# ChatFeature last: it reads the phase and champ select session updated by the others
+FEATURES: list[type[Feature]] = [GameflowFeature, LobbyFeature, ReadyCheckFeature, ChampSelectFeature, RunesFeature, ChatFeature]
 
 __all__ = ["FEATURES", "ActionError", "Feature", "FeatureContext"]

@@ -139,7 +139,8 @@ Die Datei liegt neben der `LoLQPop.exe` bzw. im Projektordner. Nach Änderungen 
   - **✕ unten links** verlässt die Champion-Auswahl (nach Rückfrage). In Warteschlangen ist das ein Dodge mit Queue-Sperre und in Ranked LP-Verlust.
   - Die zwei Symbole unten links sind deine **Beschwörerzauber**. Antippen und Zauber wählen; wählst du den Zauber aus dem anderen Slot, werden beide getauscht.
   - **„✓ verfügbar“** blendet nicht wählbare Champions aus (bereits gewählt, gebannt oder nicht im Besitz).
-  - Oben gibt es vier Reiter: **Auswahl**, **Teams**, **Runen** und **Skins**. Jede neue Champion-Auswahl startet auf „Auswahl“.
+  - Oben gibt es fünf Reiter: **Auswahl**, **Teams**, **Runen**, **Skins** und **Chat**. Jede neue Champion-Auswahl startet auf „Auswahl“.
+  - **Chat:** Nachrichten deines Teams lesen und schreiben (höchstens 200 Zeichen). Eine rote Zahl am Reiter zeigt ungelesene Nachrichten. In Ranked, wo Namen verborgen sind, steht der Champion statt des Namens.
   - **ARAM** (auch ARAM: Mayhem): Bei ARAM: Mayhem wählst du zuerst einen der **vorgeschlagenen Champions**: Sie erscheinen als große Karten (antippen, dann „Lock-in“). Danach zeigt die App deinen Champion, **„Neu würfeln“** mit den verbleibenden Würfen und die **Bank** – antippen tauscht. Damit neue Modi geprüft werden können, speichert LoLQPop pro ARAM-Spiel den Anfang und den Stand nach der Zuweisung in `champselect-aram.json` neben der `config.toml` (bleibt auf deinem PC, ohne Chat-Zugangsdaten).
 - **Teams:** beide Teams groß mit Champion, Position, Spielername und Beschwörerzaubern deines Teams, dazu Status („Gelockt“, „Wählt gerade …“) und alle Banns. Gegnerische Champions erscheinen erst nach deren Lock-in; ihre Hovers zeigt League auch im Client nicht.
 - **Skins:** sobald ein Champion gewählt (oder als Absicht gesetzt) ist, erscheinen deine freigeschalteten Skins. Antippen wählt den Skin; hat er Chromas (bunter Punkt), stehen sie oben zur Auswahl.
@@ -225,6 +226,7 @@ lolqpop/
     lobby.py         Lobby, Suche starten/abbrechen, Beitritts-Push
     ready_check.py   Ready-Check, Push, Auto-Accept
     champ_select.py  Champion-Auswahl, Skins, ARAM-Bank, Dodge
+    chat.py          Chat in der Champion-Auswahl (und nach dem Spiel)
     runes.py         Runenseiten, Empfehlungen, Editor
   notify/ntfy.py     Push-Nachrichten
   web/

@@ -435,6 +435,23 @@ class ChampSelectFeature(Feature):
         view["spells"] = self.ctx.game_data.spells_for_mode(getattr(gameflow, "game_mode", ""))
         return view
 
+    def chat_room(self) -> str:
+        """Id of this champ select's chat room (start of the chat conversation id)."""
+        session = self._session or {}
+        details = session.get("chatDetails") or {}
+        return str(details.get("multiUserChatId") or session.get("id") or "")
+
+    def team_names(self) -> dict[str, str]:
+        """puuid -> name shown in the chat (champion name when names are hidden in ranked)."""
+        names = {}
+        for p in (self._session or {}).get("myTeam") or []:
+            puuid = p.get("puuid")
+            if not puuid:
+                continue
+            champion = self.ctx.game_data.champions.get(p.get("championId") or p.get("championPickIntent") or 0)
+            names[puuid] = p.get("gameName") or (champion.name if champion else "") or "Mitspieler"
+        return names
+
     # --- actions -------------------------------------------------------
 
     def _require_session(self) -> dict[str, Any]:

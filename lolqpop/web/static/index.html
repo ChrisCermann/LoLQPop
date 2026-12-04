@@ -120,6 +120,7 @@
         <button class="tab" type="button" data-tab="teams">Teams</button>
         <button class="tab" type="button" data-tab="runes">Runen</button>
         <button class="tab" type="button" data-tab="skins">Skins</button>
+        <button class="tab" type="button" data-tab="chat">Chat<span id="chat-badge" class="badge hidden"></span></button>
       </nav>
     </div>
 
@@ -183,6 +184,14 @@
         <div id="chromas-list" class="chromas-list"></div>
       </div>
       <div id="skins-grid" class="skins-grid"></div>
+    </div>
+
+    <div id="tab-chat" class="tab-panel hidden">
+      <div id="chat-messages" class="chat-messages"></div>
+      <form id="chat-form" class="chat-form" autocomplete="off">
+        <input id="chat-input" type="text" maxlength="200" placeholder="Nachricht an dein Team …" enterkeyhint="send">
+        <button id="chat-send" class="chip active" type="submit">Senden</button>
+      </form>
     </div>
 
     <div class="dock">

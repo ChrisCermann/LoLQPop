@@ -81,6 +81,7 @@ const app = {
   pending: new Map(),
   lastReadyActive: false,
   lastChampActive: false,
+  chatSeen: new Set(), // ids of chat messages already seen
   tab: "pick", // champ select tab: pick | teams | runes
   runesOpen: false, // rune view outside of champ select
 };
@@ -344,6 +345,7 @@ function renderOverview(cs) {
 // Every new champ select starts on the pick tab, whatever was open last time
 function startChampSelect() {
   app.runesOpen = false;
+  app.chatSeen = new Set();
   if (window.runesUI) runesUI.closeEditor();
   if (app.tab !== "pick") setTab("pick", false);
   window.scrollTo(0, 0);
@@ -352,7 +354,7 @@ function startChampSelect() {
 function setTab(tab, rerender = true) {
   app.tab = tab;
   for (const btn of document.querySelectorAll(".tab")) btn.classList.toggle("active", btn.dataset.tab === tab);
-  for (const name of ["pick", "teams", "runes", "skins"]) $("tab-" + name).classList.toggle("hidden", name !== tab);
+  for (const name of ["pick", "teams", "runes", "skins", "chat"]) $("tab-" + name).classList.toggle("hidden", name !== tab);
   window.scrollTo(0, 0);
   if (rerender) render();
 }
@@ -454,6 +456,36 @@ function renderChamp(cs) {
   renderSpell($("spell1"), me.spell1_id);
   renderSpell($("spell2"), me.spell2_id);
   renderSkins(cs);
+  renderChat();
+}
+
+// --- chat (champ select) ------------------------------------------------------------
+
+function renderChat() {
+  const chat = (app.state && app.state.features.chat) || { messages: [] };
+  const messages = chat.room === "champ_select" ? chat.messages : [];
+  const list = $("chat-messages");
+  const atBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
+  setHtml(
+    list,
+    messages.length
+      ? messages
+          .map((m) =>
+            m.system
+              ? `<div class="chat-system">${escapeHtml(m.body)}</div>`
+              : `<div class="chat-msg${m.me ? " me" : ""}"><span class="chat-from">${escapeHtml(m.from)}</span><span class="chat-body">${escapeHtml(m.body)}</span></div>`
+          )
+          .join("")
+      : `<p class="muted small chat-empty">${chat.room ? "Noch keine Nachrichten." : "Der Chat ist noch nicht bereit …"}</p>`
+  );
+  if (atBottom || app.tab === "chat") list.scrollTop = list.scrollHeight;
+  $("chat-send").disabled = !chat.room;
+  // unread: messages from others since the chat tab was last open
+  const others = messages.filter((m) => !m.me && !m.system).map((m) => m.id);
+  if (app.tab === "chat") app.chatSeen = new Set(others);
+  const unread = others.filter((id) => !app.chatSeen.has(id)).length;
+  $("chat-badge").textContent = unread;
+  $("chat-badge").classList.toggle("hidden", unread === 0);
 }
 
 // --- ARAM: Mayhem offers -----------------------------------------------------------
@@ -769,6 +801,16 @@ $("btn-reroll").addEventListener("click", async (ev) => {
   ev.currentTarget.disabled = true;
   await send("champ_select", "reroll");
   render();
+});
+$("chat-form").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const input = $("chat-input");
+  const text = input.value.trim();
+  if (!text) return;
+  $("chat-send").disabled = true;
+  const result = await send("chat", "send", { text });
+  $("chat-send").disabled = false;
+  if (result.ok) input.value = "";
 });
 $("tab-skins").addEventListener("click", (ev) => {
   const btn = ev.target.closest("[data-skin]");

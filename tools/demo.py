@@ -14,11 +14,13 @@ import base64
 import copy
 import json
 import logging
+import random
 import ssl
 import sys
 import urllib.request
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -87,7 +89,8 @@ def make_session(champ_ids: list[int]) -> dict[str, Any]:
     positions = ["top", "jungle", "middle", "bottom", "utility"]
     my_team = [
         {"cellId": i, "assignedPosition": positions[i], "championId": 0, "championPickIntent": 0,
-         "gameName": names[i], "tagLine": "EUW", "spell1Id": 4, "spell2Id": 14 if i == 2 else 12}
+         "gameName": names[i], "tagLine": "EUW", "spell1Id": 4, "spell2Id": 14 if i == 2 else 12,
+         "puuid": "demo-me" if i == 2 else f"demo-ally{i}"}
         for i in range(5)
     ]
     their_team = [{"cellId": 5 + i, "assignedPosition": "", "championId": 0, "championPickIntent": 0,
@@ -137,6 +140,8 @@ class DemoLcu:
         queues = self._load_json("/lol-game-queues/v1/queues")  # read-only from the real client
         self.queues = queues if isinstance(queues, list) else FALLBACK_QUEUES
         self.rerolls = 2
+        self.chat_id = ""
+        self.chat: list[dict] = []
         # Rune pages: copied once from the real client (read-only), then changed only in memory
         self.rune_pages = self._load_json("/lol-perks/v1/pages") or []
         self.rune_pages = [p for p in self.rune_pages if not p.get("isTemporary")]
@@ -213,6 +218,18 @@ class DemoLcu:
                 self.lobby["canStartActivity"] = False
                 await self.emit("/lol-lobby/v2/lobby", copy.deepcopy(self.lobby))
             return None
+        if path == "/lol-chat/v1/me":
+            return {"puuid": "demo-me"}
+        if path == "/lol-chat/v1/conversations":
+            return [{"id": self.chat_id, "type": "championSelect"}] if self.session else []
+        if path.startswith("/lol-chat/v1/conversations/") and path.endswith("/messages"):
+            if not self.session:
+                raise LcuError("Conversation not found", 404)
+            if method == "POST":
+                await self.chat_message("demo-me", body["body"])
+                asyncio.get_running_loop().call_later(2, lambda: asyncio.ensure_future(self.chat_message("demo-ally0", "ok 👍")))
+                return None
+            return copy.deepcopy(self.chat)
         if path == "/lol-game-queues/v1/queues":
             return self.queues
         if path == "/lol-chat/v1/friends":
@@ -262,6 +279,13 @@ class DemoLcu:
         self.lobby["gameConfig"]["showPositionSelector"] = bool(queue.get("showPositionSelector"))
         await self.emit("/lol-lobby/v2/lobby", copy.deepcopy(self.lobby))
         return copy.deepcopy(self.lobby)
+
+    async def chat_message(self, puuid: str, body: str, kind: str = "chat") -> None:
+        if not self.session:
+            return
+        msg = {"id": f"m{len(self.chat) + 1}", "type": kind, "fromPuuid": puuid, "body": body, "timestamp": ""}
+        self.chat.append(msg)
+        await self.emit(f"/lol-chat/v1/conversations/{quote(self.chat_id, safe='')}/messages/{msg['id']}", msg, "Create")
 
     async def member_joins(self, friend: dict) -> None:
         if self.lobby is None:
@@ -336,8 +360,16 @@ class DemoLcu:
         self.phase = "ChampSelect"
         await self.emit("/lol-gameflow/v1/gameflow-phase", self.phase)
         self.session = make_aram_session(self.champ_ids) if self.aram else make_session(self.champ_ids)
+        room = f"demo-room-{random.randint(1000, 9999)}"
+        self.session.update(id=room, chatDetails={"multiUserChatId": room})
+        self.chat_id = f"{room}@lol-champ-select.eu1.pvp.net"
+        self.chat = []
         self.start_turn(30)
         await self.push_session()
+        await self.emit(f"/lol-chat/v1/conversations/{self.chat_id}", {"id": self.chat_id, "type": "championSelect"}, "Create")
+        for cell in (0, 1):
+            await self.chat_message(f"demo-ally{cell}", "joined_room", "system")
+        asyncio.get_running_loop().call_later(4, lambda: asyncio.ensure_future(self.chat_message("demo-ally1", "ich geh jungle")))
 
     def taken(self) -> set[int]:
         return {a["championId"] for g in self.session["actions"] for a in g if a["completed"] and a["championId"]}
