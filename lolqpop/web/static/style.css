@@ -455,10 +455,35 @@ body.rune-editing .view.champ { padding-bottom: calc(24px + var(--safe-bottom));
 .chat-system { align-self: center; font-size: 12px; color: var(--muted); }
 .chat-empty { text-align: center; }
 .chat-form { display: flex; gap: 8px; }
-#chat-input {
+#chat-input, #eog-chat-input {
   flex: 1; min-width: 0; font-size: 16px; padding: 11px 12px;
   background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 12px;
   user-select: text; -webkit-user-select: text;
 }
-#chat-input:focus { outline: none; border-color: var(--gold); }
+#chat-input:focus, #eog-chat-input:focus { outline: none; border-color: var(--gold); }
 .chat-form .chip { padding: 0 14px; }
+
+/* --- after the game --- */
+#view-eog { display: flex; flex-direction: column; gap: 10px; padding-bottom: calc(24px + var(--safe-bottom)); }
+#view-eog.hidden { display: none; }
+.eog-banner { text-align: center; font-size: 34px; font-weight: 900; letter-spacing: .04em; margin-top: 6px; }
+.eog-banner.win { color: var(--green); }
+.eog-banner.loss { color: var(--red); }
+.eog-sub { text-align: center; margin-top: -6px; }
+.eog-me { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 12px; background: var(--panel-2); border-radius: 14px; }
+.eog-me:empty { display: none; }
+.eog-me img { width: 64px; height: 64px; border-radius: 12px; }
+.eog-me-text { flex: 1; min-width: 120px; }
+.eog-kda { font-size: 24px; font-weight: 800; }
+.eog-stats { display: flex; gap: 14px; width: 100%; color: var(--muted); font-size: 13px; }
+.eog-stats b { color: var(--text); font-size: 15px; }
+.eog-teams { display: flex; flex-direction: column; gap: 4px; }
+.eog-teams .section-title.win { color: var(--green); }
+.eog-teams .section-title.loss { color: var(--red); }
+.eog-player { display: flex; align-items: center; gap: 10px; padding: 5px 8px; background: var(--panel); border-radius: 10px; }
+.eog-player.me { background: var(--panel-2); }
+.eog-player.me .eog-name { color: var(--gold-hi); font-weight: 700; }
+.eog-player img { width: 32px; height: 32px; border-radius: 7px; }
+.eog-name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 14px; }
+.eog-player-kda { font-variant-numeric: tabular-nums; font-size: 14px; }
+.eog-chat { max-height: 220px; min-height: 80px; }

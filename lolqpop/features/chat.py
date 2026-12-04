@@ -194,6 +194,9 @@ class ChatFeature(Feature):
             team = champ.team_names()
             if puuid in team:
                 return team[puuid]
+        eog = self.ctx.get_feature("end_of_game")
+        if eog is not None and self._current_type == "postGame" and eog.player_names().get(puuid):
+            return eog.player_names()[puuid]
         if puuid and puuid not in self._names:
             self._names[puuid] = ""
             try:

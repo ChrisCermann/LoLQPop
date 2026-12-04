@@ -117,6 +117,7 @@ Hinweise:
 | `[champ_select]` | `favorites` | Champions, die oben im Raster stehen, z. B. `["Ahri", "Miss Fortune", "Kai'Sa"]` |
 | `[lobby]` | `notify_join` | `true` = Push-Nachricht, wenn jemand deiner Lobby beitritt |
 | | `notify_invite` | `true` = Push-Nachricht, wenn dich jemand in eine Lobby einlädt |
+| `[end_of_game]` | `notify_result` | `true` = Push-Nachricht mit dem Ergebnis nach dem Spiel |
 | `[update]` | `check` | `true` = nach neuen Versionen suchen (nur `.exe`, installiert wird erst nach Rückfrage) |
 | `[lcu]` | `lockfile` | Pfad zur `lockfile` des Clients. Wird sie nicht gefunden, liest LoLQPop die Zugangsdaten aus dem laufenden `LeagueClientUx.exe`. |
 
@@ -149,6 +150,7 @@ Die Datei liegt neben der `LoLQPop.exe` bzw. im Projektordner. Nach Änderungen 
   - **Empfohlen für …:** Riots Runen-Empfehlungen für deinen Champion und deine Position. **„Übernehmen“** speichert sie in eine Seite namens „LoLQPop“ und aktiviert sie; **„Anpassen“** öffnet sie vorher im Editor.
   - Gibt es noch keine Seite „LoLQPop“ und sind alle Seiten belegt, fragt die App, ob die aktive Seite überschrieben werden soll.
   - **Editor:** Haupt- und Nebenpfad, Schlüsselrune, Runen pro Reihe (im Nebenpfad zwei aus verschiedenen Reihen) und die drei Werte. Ungültige Kombinationen werden vor dem Speichern erkannt. Solange der Editor offen ist, ist die Lock-in-Leiste ausgeblendet, damit „Speichern“ nicht mit „Lock-in“ verwechselt wird.
+- **Nach dem Spiel:** Sieg oder Niederlage, dein Champion mit KDA, CS, Schaden und Gold, beide Teams mit KDA und der Chat nach dem Spiel. **„Erneut spielen“** bringt dich mit derselben Gruppe zurück in die Lobby, „Schließen“ zum Startbildschirm. Das Ergebnis kommt auch als Push-Nachricht (abschaltbar mit `[end_of_game] notify_result`). Das erste Ergebnis wird zur Kontrolle in `endofgame-last.json` neben der `config.toml` gespeichert (bleibt auf deinem PC).
 - Fehler (z. B. „Du bist gerade nicht an der Reihe“, Client nicht gestartet, Verbindung zum PC weg) erscheinen als rote Meldung. Die Verbindung wird automatisch wiederhergestellt, auch nach einem Neustart des League-Clients.
 
 ## Zugriff von unterwegs (optional)
@@ -226,7 +228,8 @@ lolqpop/
     lobby.py         Lobby, Suche starten/abbrechen, Beitritts-Push
     ready_check.py   Ready-Check, Push, Auto-Accept
     champ_select.py  Champion-Auswahl, Skins, ARAM-Bank, Dodge
-    chat.py          Chat in der Champion-Auswahl (und nach dem Spiel)
+    chat.py          Chat in der Champion-Auswahl und nach dem Spiel
+    end_of_game.py   Ergebnis, Statistik, Erneut spielen
     runes.py         Runenseiten, Empfehlungen, Editor
   notify/ntfy.py     Push-Nachrichten
   web/

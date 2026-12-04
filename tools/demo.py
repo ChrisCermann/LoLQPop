@@ -141,6 +141,9 @@ class DemoLcu:
         self.queues = queues if isinstance(queues, list) else FALLBACK_QUEUES
         self.rerolls = 2
         self.chat_id = ""
+        self.game_id = 1000
+        self.eog: dict | None = None
+        self.dodged = False
         self.chat: list[dict] = []
         # Rune pages: copied once from the real client (read-only), then changed only in memory
         self.rune_pages = self._load_json("/lol-perks/v1/pages") or []
@@ -221,15 +224,25 @@ class DemoLcu:
         if path == "/lol-chat/v1/me":
             return {"puuid": "demo-me"}
         if path == "/lol-chat/v1/conversations":
+            if self.phase == "EndOfGame":
+                return [{"id": self.chat_id, "type": "postGame"}]
             return [{"id": self.chat_id, "type": "championSelect"}] if self.session else []
         if path.startswith("/lol-chat/v1/conversations/") and path.endswith("/messages"):
-            if not self.session:
+            if not self.session and self.phase != "EndOfGame":
                 raise LcuError("Conversation not found", 404)
             if method == "POST":
-                await self.chat_message("demo-me", body["body"])
+                await self.chat_message("demo-me", body["body"], force=True)
                 asyncio.get_running_loop().call_later(2, lambda: asyncio.ensure_future(self.chat_message("demo-ally0", "ok 👍")))
                 return None
             return copy.deepcopy(self.chat)
+        if path == "/lol-end-of-game/v1/eog-stats-block":
+            if self.phase != "EndOfGame":
+                raise LcuError("No end of game stats", 404)
+            return self.eog
+        if path == "/lol-lobby/v2/play-again":
+            self.phase = "Lobby"  # the run loop continues in the lobby
+            await self.emit("/lol-end-of-game/v1/eog-stats-block", None, "Delete")
+            return None
         if path == "/lol-game-queues/v1/queues":
             return self.queues
         if path == "/lol-chat/v1/friends":
@@ -247,6 +260,7 @@ class DemoLcu:
         ):
             if self.session:
                 self.session = None  # run_champ_select notices and ends
+                self.dodged = True
             return None
         if path.startswith("/lol-perks/v1/"):
             return await self.perks_request(method, path, body)
@@ -280,8 +294,8 @@ class DemoLcu:
         await self.emit("/lol-lobby/v2/lobby", copy.deepcopy(self.lobby))
         return copy.deepcopy(self.lobby)
 
-    async def chat_message(self, puuid: str, body: str, kind: str = "chat") -> None:
-        if not self.session:
+    async def chat_message(self, puuid: str, body: str, kind: str = "chat", force: bool = False) -> None:
+        if not self.session and not force:
             return
         msg = {"id": f"m{len(self.chat) + 1}", "type": kind, "fromPuuid": puuid, "body": body, "timestamp": ""}
         self.chat.append(msg)
@@ -337,9 +351,51 @@ class DemoLcu:
             while self.ready_check and self.ready_check["playerResponse"] == "Accepted" and not self.session:
                 await asyncio.sleep(0.2)
             if self.session:
+                self.dodged = False
+                me = self.session["myTeam"][2]
                 await self.run_champ_select()
+                if not self.dodged:
+                    await self.play_game(me)
             self.ready_check = None
             await self.emit("/lol-matchmaking/v1/ready-check", None, "Delete")
+
+    async def play_game(self, me: dict) -> None:
+        """A very short "game", then the result screen with post game chat."""
+        import random
+
+        self.phase = "InProgress"
+        await self.emit("/lol-gameflow/v1/gameflow-phase", self.phase)
+        await asyncio.sleep(4)
+        self.game_id += 1
+        my_champ = me["championId"] or random.choice(self.champ_ids)
+
+        def player(name, champ, local=False):
+            return {"riotIdGameName": name, "riotIdTagLine": "EUW", "championId": champ, "isLocalPlayer": local,
+                    "stats": {"CHAMPIONS_KILLED": random.randint(0, 12), "NUM_DEATHS": random.randint(0, 9),
+                              "ASSISTS": random.randint(0, 15), "MINIONS_KILLED": random.randint(20, 220),
+                              "NEUTRAL_MINIONS_KILLED": random.randint(0, 30),
+                              "TOTAL_DAMAGE_DEALT_TO_CHAMPIONS": random.randint(5000, 40000), "GOLD_EARNED": random.randint(7000, 16000)}}
+
+        win = random.random() < 0.5
+        champs = random.sample(self.champ_ids, 9)
+        allies = [player("Me", my_champ, True)] + [player(f"Ally{i}", c) for i, c in enumerate(champs[:4], 1)]
+        for i, p in enumerate(allies):
+            p["puuid"] = "demo-me" if i == 0 else f"demo-ally{i - 1}"
+        enemies = [player(f"Enemy{i}", c) for i, c in enumerate(champs[4:], 1)]
+        self.eog = {"gameId": self.game_id, "gameLength": random.randint(1200, 2400), "gameMode": "CLASSIC",
+                    "gameEndedInEarlySurrender": False,
+                    "teams": [{"isPlayerTeam": True, "isWinningTeam": win, "players": allies},
+                              {"isPlayerTeam": False, "isWinningTeam": not win, "players": enemies}]}
+        self.post_chat_id = f"{self.game_id}-eog@lol-post-game.eu1.pvp.net"
+        self.chat_id, self.chat = self.post_chat_id, []
+        self.phase = "EndOfGame"
+        await self.emit("/lol-gameflow/v1/session", {"gameData": {"gameId": self.game_id, "queue": {}}, "map": {}})
+        await self.emit("/lol-chat/v1/conversations/" + self.post_chat_id, {"id": self.post_chat_id, "type": "postGame"}, "Create")
+        await self.emit("/lol-gameflow/v1/gameflow-phase", self.phase)
+        await self.emit("/lol-end-of-game/v1/eog-stats-block", self.eog, "Create")
+        asyncio.get_running_loop().call_later(3, lambda: asyncio.ensure_future(self.chat_message("demo-ally0", "gg wp", force=True)))
+        while self.phase == "EndOfGame":  # until "Erneut spielen"
+            await asyncio.sleep(0.3)
 
     async def friend_joins(self) -> None:
         await asyncio.sleep(6)
@@ -636,6 +692,9 @@ async def main() -> None:
 
         async def lobby_invite(self, name: str, queue: str) -> None:
             print(f"(Demo) Push: {name} lädt dich zu {queue} ein")
+
+        async def game_result(self, text: tuple[str, str]) -> None:
+            print(f"(Demo) Push: {text[0]} {text[1]}")
 
     lcu = DemoLcu(bus, assets, champs, spells)
     controller = Controller(config, lcu, bus, _Notifier())

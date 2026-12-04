@@ -82,6 +82,7 @@ const app = {
   lastReadyActive: false,
   lastChampActive: false,
   chatSeen: new Set(), // ids of chat messages already seen
+  eogClosed: null, // game id whose result screen was closed
   tab: "pick", // champ select tab: pick | teams | runes
   runesOpen: false, // rune view outside of champ select
 };
@@ -210,6 +211,9 @@ function render() {
   } else if (app.runesOpen) {
     show("view-runes");
     window.runesUI && runesUI.mount($("runes-home"));
+  } else if (f.end_of_game && f.end_of_game.active && app.eogClosed !== f.end_of_game.game_id) {
+    renderEndOfGame(f.end_of_game);
+    show("view-eog");
   } else if (f.lobby && f.lobby.active && (flow.phase === "Lobby" || flow.phase === "Matchmaking")) {
     renderLobby(f.lobby, flow);
     show("view-lobby");
@@ -459,12 +463,52 @@ function renderChamp(cs) {
   renderChat();
 }
 
+// --- after the game ------------------------------------------------------------------
+
+const fmtNumber = (n) => (n >= 1000 ? (n / 1000).toFixed(1).replace(".", ",") + "k" : String(n));
+
+function renderEndOfGame(eog) {
+  const banner = $("eog-banner");
+  const title = eog.remake ? "Remake" : eog.win === true ? "Sieg" : eog.win === false ? "Niederlage" : "Spiel vorbei";
+  banner.textContent = title;
+  banner.className = "eog-banner " + (eog.remake ? "" : eog.win === true ? "win" : eog.win === false ? "loss" : "");
+  $("eog-sub").textContent = [eog.mode === "CLASSIC" ? "" : eog.mode, eog.duration ? fmtTime(eog.duration) : ""].filter(Boolean).join(" · ");
+  const me = eog.me;
+  setHtml(
+    $("eog-me"),
+    me
+      ? `<img src="${champIcon(me.champion_id)}" alt="">
+        <div class="eog-me-text"><div class="eog-kda">${me.kills} / ${me.deaths} / ${me.assists}</div>
+        <div class="muted small">${escapeHtml((app.champsById.get(me.champion_id) || {}).name || "")}</div></div>
+        <div class="eog-stats"><span><b>${me.cs}</b> CS</span><span><b>${fmtNumber(me.damage)}</b> Schaden</span><span><b>${fmtNumber(me.gold)}</b> Gold</span></div>`
+      : ""
+  );
+  setHtml(
+    $("eog-teams"),
+    eog.teams
+      .map(
+        (t) => `<div class="section-title ${t.win ? "win" : "loss"}">${t.mine ? "Dein Team" : "Gegner"} · ${t.win ? "Sieg" : "Niederlage"}</div>` +
+          t.players
+            .map(
+              (p) => `<div class="eog-player${p.me ? " me" : ""}"><img src="${champIcon(p.champion_id)}" alt="">
+              <span class="eog-name">${escapeHtml(p.me ? "Du" : p.name || "Spieler")}</span>
+              <span class="eog-player-kda">${p.kills}/${p.deaths}/${p.assists}</span></div>`
+            )
+            .join("")
+      )
+      .join("")
+  );
+  const chat = app.state.features.chat || {};
+  renderChatList($("eog-chat-messages"), "post_game", false);
+  $("eog-chat-send").disabled = chat.room !== "post_game";
+}
+
 // --- chat (champ select) ------------------------------------------------------------
 
-function renderChat() {
+// Messages of a chat room into a list element; returns the messages shown
+function renderChatList(list, room, forceBottom) {
   const chat = (app.state && app.state.features.chat) || { messages: [] };
-  const messages = chat.room === "champ_select" ? chat.messages : [];
-  const list = $("chat-messages");
+  const messages = chat.room === room ? chat.messages : [];
   const atBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
   setHtml(
     list,
@@ -476,10 +520,25 @@ function renderChat() {
               : `<div class="chat-msg${m.me ? " me" : ""}"><span class="chat-from">${escapeHtml(m.from)}</span><span class="chat-body">${escapeHtml(m.body)}</span></div>`
           )
           .join("")
-      : `<p class="muted small chat-empty">${chat.room ? "Noch keine Nachrichten." : "Der Chat ist noch nicht bereit …"}</p>`
+      : `<p class="muted small chat-empty">${chat.room === room ? "Noch keine Nachrichten." : "Der Chat ist noch nicht bereit …"}</p>`
   );
-  if (atBottom || app.tab === "chat") list.scrollTop = list.scrollHeight;
-  $("chat-send").disabled = !chat.room;
+  if (atBottom || forceBottom) list.scrollTop = list.scrollHeight;
+  return messages;
+}
+
+async function sendChat(input, button) {
+  const text = input.value.trim();
+  if (!text) return;
+  button.disabled = true;
+  const result = await send("chat", "send", { text });
+  button.disabled = false;
+  if (result.ok) input.value = "";
+}
+
+function renderChat() {
+  const chat = (app.state && app.state.features.chat) || { messages: [] };
+  const messages = renderChatList($("chat-messages"), "champ_select", app.tab === "chat");
+  $("chat-send").disabled = chat.room !== "champ_select";
   // unread: messages from others since the chat tab was last open
   const others = messages.filter((m) => !m.me && !m.system).map((m) => m.id);
   if (app.tab === "chat") app.chatSeen = new Set(others);
@@ -802,15 +861,24 @@ $("btn-reroll").addEventListener("click", async (ev) => {
   await send("champ_select", "reroll");
   render();
 });
-$("chat-form").addEventListener("submit", async (ev) => {
+$("chat-form").addEventListener("submit", (ev) => {
   ev.preventDefault();
-  const input = $("chat-input");
-  const text = input.value.trim();
-  if (!text) return;
-  $("chat-send").disabled = true;
-  const result = await send("chat", "send", { text });
-  $("chat-send").disabled = false;
-  if (result.ok) input.value = "";
+  sendChat($("chat-input"), $("chat-send"));
+});
+$("eog-chat-form").addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  sendChat($("eog-chat-input"), $("eog-chat-send"));
+});
+$("btn-play-again").addEventListener("click", async (ev) => {
+  ev.currentTarget.disabled = true;
+  const result = await send("end_of_game", "play_again");
+  ev.currentTarget.disabled = false;
+  if (result.ok) toast("Zurück in die Lobby.", "info");
+});
+$("btn-eog-close").addEventListener("click", () => {
+  const eog = app.state && app.state.features.end_of_game;
+  if (eog && eog.game_id) app.eogClosed = eog.game_id;
+  render();
 });
 $("tab-skins").addEventListener("click", (ev) => {
   const btn = ev.target.closest("[data-skin]");

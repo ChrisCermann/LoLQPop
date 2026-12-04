@@ -13,3 +13,4 @@ dist/
 # Runtime files (contain local paths/IPs)
 lolqpop.log*
 champselect-*.json
+endofgame-last.json

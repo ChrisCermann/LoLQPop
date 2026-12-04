@@ -57,6 +57,11 @@ class LobbyConfig:
 
 
 @dataclass
+class EndOfGameConfig:
+    notify_result: bool = True
+
+
+@dataclass
 class UpdateConfig:
     check: bool = True
 
@@ -73,6 +78,7 @@ class Config:
     ready_check: ReadyCheckConfig = field(default_factory=ReadyCheckConfig)
     champ_select: ChampSelectConfig = field(default_factory=ChampSelectConfig)
     lobby: LobbyConfig = field(default_factory=LobbyConfig)
+    end_of_game: EndOfGameConfig = field(default_factory=EndOfGameConfig)
     update: UpdateConfig = field(default_factory=UpdateConfig)
     lcu: LcuConfig = field(default_factory=LcuConfig)
     # file the config was loaded from; settings changed in the app are written back there
@@ -85,6 +91,7 @@ _SECTIONS = {
     "ready_check": ReadyCheckConfig,
     "champ_select": ChampSelectConfig,
     "lobby": LobbyConfig,
+    "end_of_game": EndOfGameConfig,
     "update": UpdateConfig,
     "lcu": LcuConfig,
 }

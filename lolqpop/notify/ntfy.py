@@ -20,6 +20,8 @@ class Notifier(Protocol):
 
     async def lobby_invite(self, name: str, queue: str) -> None: ...
 
+    async def game_result(self, text: tuple[str, str]) -> None: ...
+
 
 class NtfyNotifier:
     def __init__(self, config: NtfyConfig, click_url: str) -> None:
@@ -74,3 +76,8 @@ class NtfyNotifier:
     async def lobby_invite(self, name: str, queue: str) -> None:
         mode = f" zu {queue}" if queue else ""
         await self.send("Einladung", f"{name} lädt dich{mode} ein. In der App annehmen oder ablehnen.", priority=4, tags=["envelope"])
+
+    async def game_result(self, text: tuple[str, str]) -> None:
+        title, message = text
+        tags = ["trophy"] if title.startswith("Sieg") else ["video_game"]
+        await self.send(title, message, priority=3, tags=tags)

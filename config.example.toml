@@ -34,6 +34,10 @@ notify_join = true
 # Push notification when someone invites you to a lobby.
 notify_invite = true
 
+[end_of_game]
+# Push notification with the result when a game ends.
+notify_result = true
+
 [update]
 # Look for new versions on GitHub (only the .exe). You are asked before installing.
 check = true

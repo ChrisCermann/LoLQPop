@@ -50,6 +50,22 @@
     </label>
   </section>
 
+  <!-- After the game: result, stats, post game chat -->
+  <section id="view-eog" class="view hidden">
+    <div id="eog-banner" class="eog-banner"></div>
+    <div id="eog-sub" class="eog-sub muted"></div>
+    <div id="eog-me" class="eog-me"></div>
+    <button id="btn-play-again" class="btn btn-accept lobby-btn" type="button">Erneut spielen</button>
+    <div id="eog-teams" class="eog-teams"></div>
+    <div class="section-title">Chat nach dem Spiel</div>
+    <div id="eog-chat-messages" class="chat-messages eog-chat"></div>
+    <form id="eog-chat-form" class="chat-form" autocomplete="off">
+      <input id="eog-chat-input" type="text" maxlength="200" placeholder="gg wp …" enterkeyhint="send">
+      <button id="eog-chat-send" class="chip active" type="submit">Senden</button>
+    </form>
+    <button id="btn-eog-close" class="btn btn-secondary lobby-btn" type="button">Schließen</button>
+  </section>
+
   <!-- Lobby: members, start/cancel search -->
   <section id="view-lobby" class="view hidden">
     <div class="lobby-head">
