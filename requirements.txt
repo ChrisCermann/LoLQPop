@@ -7,3 +7,5 @@ qrcode>=7.4
 pystray>=0.19
 Pillow>=10.0
 cryptography>=42
+# fastapi 0.165 telemetry breaks with opentelemetry-api 1.46.0 (get_logger signature); remove once fixed upstream
+opentelemetry-api<1.46
