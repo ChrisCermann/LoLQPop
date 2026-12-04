@@ -1,8 +1,9 @@
-"""Chat in champ select (and after the game): read and write from the phone.
+"""Chat in the lobby, in champ select and after the game: read and write from the phone.
 
 The client keeps one conversation per room. Old rooms of earlier games stay in
-the list, so the room is matched exactly: champ select by its chat room id,
-after the game by the game id ("<gameId>-eog@...").
+the list, so the room is matched exactly: the lobby by its multi user chat id
+(= party id), champ select by its chat room id, after the game by the game id
+("<gameId>-eog@...").
 """
 
 from __future__ import annotations
@@ -22,14 +23,18 @@ ME_URI = "/lol-chat/v1/me"
 SUMMONER_BY_PUUID = "/lol-summoner/v2/summoners/puuid/{}"
 PHASE_URI = "/lol-gameflow/v1/gameflow-phase"
 CHAMP_SELECT_URI = "/lol-champ-select/v1/session"
-# gameflow phase -> conversation type of the room shown in the app
-ROOM_TYPES = {
-    "ChampSelect": "championSelect",
-    "WaitingForStats": "postGame",
-    "PreEndOfGame": "postGame",
-    "EndOfGame": "postGame",
+LOBBY_URI = "/lol-lobby/v2/lobby"
+# gameflow phase -> room shown in the app
+ROOMS = {
+    "Lobby": "lobby",
+    "Matchmaking": "lobby",
+    "ChampSelect": "champ_select",
+    "WaitingForStats": "post_game",
+    "PreEndOfGame": "post_game",
+    "EndOfGame": "post_game",
 }
-ROOM_NAMES = {"championSelect": "champ_select", "postGame": "post_game"}
+# conversation type per room; the lobby room's type differs (e.g. "customGame"), its id is exact anyway
+ROOM_TYPES = {"champ_select": "championSelect", "post_game": "postGame", "lobby": None}
 MAX_MESSAGES = 100
 MAX_LENGTH = 200
 # don't reload the conversation list more often than this while the room is missing
@@ -51,14 +56,14 @@ def split_message_uri(uri: str) -> str | None:
 
 class ChatFeature(Feature):
     name = "chat"
-    # phase and champ select session decide which room is shown
-    subscriptions = (CONVERSATIONS_URI, PHASE_URI, CHAMP_SELECT_URI)
+    # phase, lobby and champ select session decide which room is shown
+    subscriptions = (CONVERSATIONS_URI, PHASE_URI, CHAMP_SELECT_URI, LOBBY_URI)
 
     def __init__(self, ctx) -> None:
         super().__init__(ctx)
         self._conversations: dict[str, str] = {}  # id -> type
         self._current: str | None = None
-        self._current_type = ""
+        self._current_room = ""  # "lobby" | "champ_select" | "post_game"
         self._messages: list[dict[str, Any]] = []
         self._my_puuid = ""
         self._names: dict[str, str] = {}
@@ -91,27 +96,35 @@ class ChatFeature(Feature):
                 self._conversations[str(conv["id"])] = str(conv.get("type") or "")
 
     def _wanted(self) -> tuple[str, str] | None:
-        """(conversation type, id prefix) of the room for the current phase."""
+        """(room, conversation id prefix) for the current phase."""
         gameflow = self.ctx.get_feature("gameflow")
-        room_type = ROOM_TYPES.get(getattr(gameflow, "phase", ""))
-        if room_type == "championSelect":
+        room = ROOMS.get(getattr(gameflow, "phase", ""))
+        if room == "lobby":
+            lobby = self.ctx.get_feature("lobby")
+            chat_id = lobby.chat_room() if lobby is not None else ""
+            return (room, f"{chat_id}@") if chat_id else None
+        if room == "champ_select":
             champ = self.ctx.get_feature("champ_select")
-            room = champ.chat_room() if champ is not None else ""
-            return (room_type, f"{room}@") if room else None
-        if room_type == "postGame":
+            chat_id = champ.chat_room() if champ is not None else ""
+            return (room, f"{chat_id}@") if chat_id else None
+        if room == "post_game":
             game_id = getattr(gameflow, "game_id", 0)
-            return (room_type, f"{game_id}-eog@") if game_id else None
+            return (room, f"{game_id}-eog@") if game_id else None
         return None
 
     def _find(self, wanted: tuple[str, str]) -> str | None:
-        room_type, prefix = wanted
-        return next((cid for cid, t in self._conversations.items() if t == room_type and cid.startswith(prefix)), None)
+        room, prefix = wanted
+        conv_type = ROOM_TYPES[room]
+        return next(
+            (cid for cid, t in self._conversations.items() if (conv_type is None or t == conv_type) and cid.startswith(prefix)),
+            None,
+        )
 
     async def _sync(self) -> None:
         wanted = self._wanted()
         if wanted is None:
             if self._current is not None:
-                self._current, self._current_type, self._messages = None, "", []
+                self._current, self._current_room, self._messages = None, "", []
                 self.ctx.changed()
             return
         cid = self._find(wanted)
@@ -120,7 +133,7 @@ class ChatFeature(Feature):
             cid = self._find(wanted)
         if cid == self._current:
             return
-        self._current, self._current_type, self._messages = cid, wanted[0], []
+        self._current, self._current_room, self._messages = cid, wanted[0], []
         if cid is not None:
             await self._load_messages(cid)
         self.ctx.changed()
@@ -137,7 +150,7 @@ class ChatFeature(Feature):
     # --- events -------------------------------------------------------------
 
     async def on_event(self, event: LcuEvent) -> None:
-        if event.uri in (PHASE_URI, CHAMP_SELECT_URI):
+        if event.uri in (PHASE_URI, CHAMP_SELECT_URI, LOBBY_URI):
             await self._sync()
             return
         if not event.uri.startswith(CONVERSATIONS_URI + "/"):
@@ -190,12 +203,15 @@ class ChatFeature(Feature):
         if puuid and puuid == self._my_puuid:
             return "Du"
         champ = self.ctx.get_feature("champ_select")
-        if champ is not None and self._current_type == "championSelect":
+        if champ is not None and self._current_room == "champ_select":
             team = champ.team_names()
             if puuid in team:
                 return team[puuid]
+        lobby = self.ctx.get_feature("lobby")
+        if lobby is not None and self._current_room == "lobby" and lobby.member_names().get(puuid):
+            return lobby.member_names()[puuid]
         eog = self.ctx.get_feature("end_of_game")
-        if eog is not None and self._current_type == "postGame" and eog.player_names().get(puuid):
+        if eog is not None and self._current_room == "post_game" and eog.player_names().get(puuid):
             return eog.player_names()[puuid]
         if puuid and puuid not in self._names:
             self._names[puuid] = ""
@@ -210,7 +226,7 @@ class ChatFeature(Feature):
     def state(self) -> dict[str, Any]:
         if self._current is None:
             return {"room": None, "messages": []}
-        return {"room": ROOM_NAMES.get(self._current_type), "messages": self._messages}
+        return {"room": self._current_room, "messages": self._messages}
 
     # --- actions ----------------------------------------------------------------
 

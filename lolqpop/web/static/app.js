@@ -355,6 +355,8 @@ function renderLobby(lobby, flow) {
   $("btn-search-start").disabled = !custom && !lobby.can_start;
   $("btn-search-cancel").classList.toggle("hidden", !searching);
   if (window.lobbyUI) lobbyUI.renderLobbyTools(lobby, searching);
+  renderChatList($("lobby-chat-messages"), "lobby", false);
+  $("lobby-chat-send").disabled = ((app.state && app.state.features.chat) || {}).room !== "lobby";
 }
 
 // --- team overview tab ------------------------------------------------------
@@ -971,6 +973,10 @@ $("btn-reroll").addEventListener("click", async (ev) => {
 $("chat-form").addEventListener("submit", (ev) => {
   ev.preventDefault();
   sendChat($("chat-input"), $("chat-send"));
+});
+$("lobby-chat-form").addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  sendChat($("lobby-chat-input"), $("lobby-chat-send"));
 });
 $("eog-chat-form").addEventListener("submit", (ev) => {
   ev.preventDefault();

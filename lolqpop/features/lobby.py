@@ -304,6 +304,15 @@ class LobbyFeature(Feature):
             "can_start": bool(lobby.get("canStartActivity")) and bool(me and me["leader"]),
         }
 
+    def chat_room(self) -> str:
+        """Id of the lobby's chat room (the conversation id is "<this>@...")."""
+        lobby = self._lobby or {}
+        return str(lobby.get("multiUserChatId") or lobby.get("partyId") or "")
+
+    def member_names(self) -> dict[str, str]:
+        """puuid -> Riot ID of the lobby members, for chat messages."""
+        return {str(m["puuid"]): self._display_name(m) for m in self._members(self._lobby) if m.get("puuid") and self._display_name(m)}
+
     def _member_entry(self, m: dict[str, Any]) -> dict[str, Any]:
         icon = m.get("summonerIconId")
         return {

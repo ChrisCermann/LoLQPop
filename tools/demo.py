@@ -20,7 +20,7 @@ import sys
 import urllib.request
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -145,6 +145,7 @@ class DemoLcu:
         self.eog: dict | None = None
         self.dodged = False
         self.chat: list[dict] = []
+        self.lobby_chat: list[dict] = []
         # Rune pages: copied once from the real client (read-only), then changed only in memory
         self.rune_pages = self._load_json("/lol-perks/v1/pages") or []
         self.rune_pages = [p for p in self.rune_pages if not p.get("isTemporary")]
@@ -229,9 +230,13 @@ class DemoLcu:
         if path == "/lol-chat/v1/conversations":
             if self.phase == "EndOfGame":
                 return [{"id": self.chat_id, "type": "postGame"}]
-            return [{"id": self.chat_id, "type": "championSelect"}] if self.session else []
+            if self.session:
+                return [{"id": self.chat_id, "type": "championSelect"}]
+            return [{"id": self.lobby_chat_id(), "type": "customGame"}] if self.lobby else []
         if path.startswith("/lol-chat/v1/conversations/") and path.endswith("/messages"):
             if not self.session and self.phase != "EndOfGame":
+                if self.lobby and unquote(path.split("/")[4]) == self.lobby_chat_id():
+                    return await self.lobby_chat_request(method, body)
                 raise LcuError("Conversation not found", 404)
             if method == "POST":
                 await self.chat_message("demo-me", body["body"], force=True)
@@ -304,6 +309,27 @@ class DemoLcu:
         self.lobby["gameConfig"] = config
         await self.emit("/lol-lobby/v2/lobby", copy.deepcopy(self.lobby))
         return copy.deepcopy(self.lobby)
+
+    def lobby_chat_id(self) -> str:
+        return f"{self.lobby['partyId']}@lol-pre-game.eu1.pvp.net"
+
+    async def lobby_chat_request(self, method: str, body: Any) -> Any:
+        """Lobby chat: my message, a friend answers a moment later."""
+        if method == "GET":
+            return copy.deepcopy(self.lobby_chat)
+
+        async def add(puuid: str, text: str) -> None:
+            if self.lobby is None:
+                return
+            msg = {"id": f"l{len(self.lobby_chat) + 1}", "type": "groupchat", "fromPuuid": puuid, "body": text, "timestamp": ""}
+            self.lobby_chat.append(msg)
+            await self.emit(f"/lol-chat/v1/conversations/{quote(self.lobby_chat_id(), safe='')}/messages/{msg['id']}", msg, "Create")
+
+        await add("demo-me", body["body"])
+        others = [m for m in self.lobby["members"] if m.get("puuid") != "demo-me"]
+        if others:
+            asyncio.get_running_loop().call_later(2, lambda: asyncio.ensure_future(add(others[0]["puuid"], "bin dabei 👍")))
+        return None
 
     async def chat_message(self, puuid: str, body: str, kind: str = "chat", force: bool = False) -> None:
         if not self.session and not force:

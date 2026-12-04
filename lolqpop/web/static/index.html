@@ -84,6 +84,12 @@
     </div>
     <div id="lobby-members" class="lobby-members"></div>
     <div id="lobby-invites" class="lobby-invites"></div>
+    <div class="section-title">Chat</div>
+    <div id="lobby-chat-messages" class="chat-messages lobby-chat"></div>
+    <form id="lobby-chat-form" class="chat-form" autocomplete="off">
+      <input id="lobby-chat-input" type="text" maxlength="200" placeholder="Nachricht an die Lobby …" enterkeyhint="send">
+      <button id="lobby-chat-send" class="chip active" type="submit">Senden</button>
+    </form>
     <label class="toggle-row">
       <span class="toggle-text"><b>Auto-Accept</b><span class="muted small">Matches automatisch annehmen</span></span>
       <input type="checkbox" class="auto-accept-toggle">

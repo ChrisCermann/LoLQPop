@@ -125,7 +125,7 @@ Die Datei liegt neben der `LoLQPop.exe` bzw. im Projektordner. Nach Änderungen 
 
 ## Bedienung
 
-- **Lobby:** Modus, alle Mitglieder mit Icon, Riot-ID und gewünschten Positionen (👑 = Leiter), freie Plätze und offene Einladungen. Als Leiter startest du mit **„Suche starten“** die Warteschlange; während der Suche gibt es **„Suche abbrechen“**.
+- **Lobby:** Modus, alle Mitglieder mit Icon, Riot-ID und gewünschten Positionen (👑 = Leiter), freie Plätze und offene Einladungen. Als Leiter startest du mit **„Suche starten“** die Warteschlange; während der Suche gibt es **„Suche abbrechen“**. Darunter steht der **Lobby-Chat**: Nachrichten der Gruppe lesen und schreiben, auch während der Suche.
   - **Lobby erstellen** (Startbildschirm) bzw. **Modus ändern** (als Leiter): Liste der Modi, die der Client gerade anbietet, gruppiert wie im Client.
   - **Benutzerdefiniert** (unten in derselben Liste): Übungstool allein oder ein eigenes Spiel (Kluft, ARAM, Blind/Draft/Turnier) mit Name und optionalem Passwort. Die Lobby zeigt beide Teams samt Bots und freien Plätzen; der Leiter startet mit **„Spiel starten“** direkt die Champion-Auswahl.
   - **Positionen:** erste und zweite Position wählen (bei „Fill“ entfällt die zweite).

@@ -10,7 +10,7 @@ from .lobby import LobbyFeature
 from .ready_check import ReadyCheckFeature
 from .runes import RunesFeature
 
-# ChatFeature last: it reads the phase and champ select session updated by the others
+# ChatFeature last: it reads the phase, lobby and champ select session updated by the others
 FEATURES: list[type[Feature]] = [GameflowFeature, LobbyFeature, ReadyCheckFeature, ChampSelectFeature, RunesFeature, EndOfGameFeature, ChatFeature]
 
 __all__ = ["FEATURES", "ActionError", "Feature", "FeatureContext"]

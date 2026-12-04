@@ -481,7 +481,7 @@ body.rune-editing .view.champ { padding-bottom: calc(24px + var(--safe-bottom));
 .eog-player img { width: 32px; height: 32px; border-radius: 7px; }
 .eog-name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 14px; }
 .eog-player-kda { font-variant-numeric: tabular-nums; font-size: 14px; }
-.eog-chat { max-height: 220px; min-height: 80px; }
+.eog-chat, .lobby-chat { max-height: 220px; min-height: 80px; }
 
 /* --- ban phase --- */
 .cs-head.ban-phase { background: linear-gradient(180deg, #2a0f12, var(--bg)); border-bottom-color: rgba(239, 68, 68, .6); }

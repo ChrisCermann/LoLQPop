@@ -1,6 +1,14 @@
 from urllib.parse import quote
 
-from lolqpop.features.chat import CHAMP_SELECT_URI, CONVERSATIONS_URI, ME_URI, PHASE_URI, messages_uri, split_message_uri
+from lolqpop.features.chat import (
+    CHAMP_SELECT_URI,
+    CONVERSATIONS_URI,
+    LOBBY_URI,
+    ME_URI,
+    PHASE_URI,
+    messages_uri,
+    split_message_uri,
+)
 
 from .fakes import event, make_controller
 
@@ -116,3 +124,54 @@ async def test_champ_select_session_event_triggers_sync():
     chat._last_list_load = 0  # pretend the last list load is long ago
     await chat.on_event(event(CHAMP_SELECT_URI, SESSION))
     assert chat.state()["room"] == "champ_select"
+
+
+PARTY = "e7d4b172-6696-4c17-8c2a-18c43d64b96e"
+LOBBY_CHAT = f"{PARTY}@lol-pre-game.eu1.pvp.net"
+OLD_LOBBY_CHAT = "99999999-6696-4c17-8c2a-18c43d64b96e@lol-pre-game.eu1.pvp.net"
+LOBBY = {
+    "partyId": PARTY,
+    "multiUserChatId": PARTY,
+    "gameConfig": {"queueId": 420, "maxLobbySize": 5},
+    "localMember": {"puuid": "p-me", "gameName": "Me", "gameTag": "EUW", "isLeader": True},
+    "members": [
+        {"puuid": "p-me", "gameName": "Me", "gameTag": "EUW", "isLeader": True},
+        {"puuid": "p-friend", "gameName": "Friend", "gameTag": "1234"},
+    ],
+    "invitations": [],
+}
+
+
+async def in_lobby():
+    controller, lcu, _ = make_controller()
+    lcu.on("GET", ME_URI, {"puuid": "p-me"})
+    lcu.on("GET", LOBBY_URI, LOBBY)
+    # the lobby room's type is not "lobby" (custom games: "customGame"), the id decides
+    lcu.on("GET", CONVERSATIONS_URI, [{"id": OLD_LOBBY_CHAT, "type": "customGame"}, {"id": LOBBY_CHAT, "type": "customGame"}])
+    lcu.on("GET", messages_uri(LOBBY_CHAT), [msg("m1", "p-friend", "hi"), msg("m2", "p-me", "hey")])
+    controller.features["gameflow"].phase = "Lobby"
+    await controller.features["lobby"].on_connect()
+    chat = controller.features["chat"]
+    await chat.on_connect()
+    return controller, lcu, chat
+
+
+async def test_lobby_room_by_party_chat_id():
+    controller, lcu, chat = await in_lobby()
+    state = chat.state()
+    assert state["room"] == "lobby"
+    assert [(m["from"], m["body"], m["me"]) for m in state["messages"]] == [("Friend#1234", "hi", False), ("Du", "hey", True)]
+    assert lcu.calls_to("GET", messages_uri(OLD_LOBBY_CHAT)) == []
+    assert (await controller.run_action("chat", "send", {"text": "los?"}))["ok"] is True
+    assert lcu.calls_to("POST", messages_uri(LOBBY_CHAT)) == [{"body": "los?", "type": "chat"}]
+
+
+async def test_lobby_room_stays_while_searching_and_goes_without_lobby():
+    controller, lcu, chat = await in_lobby()
+    controller.features["gameflow"].phase = "Matchmaking"
+    await chat.on_event(event(PHASE_URI, "Matchmaking"))
+    assert chat.state()["room"] == "lobby"
+    await controller.features["lobby"].on_event(event(LOBBY_URI, None, "Delete"))
+    controller.features["gameflow"].phase = "None"
+    await chat.on_event(event(LOBBY_URI, None, "Delete"))
+    assert chat.state() == {"room": None, "messages": []}
