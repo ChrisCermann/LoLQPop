@@ -114,6 +114,13 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .cs-time.urgent { color: var(--red); }
 .timebar { height: 4px; background: var(--line); border-radius: 2px; margin-top: 6px; overflow: hidden; }
 .timebar-fill { height: 100%; background: var(--gold); width: 100%; transition: width .2s linear; }
+.turn-alert {
+  display: block; width: 100%; margin-top: 8px; padding: 10px 12px; border-radius: 12px; text-align: left;
+  background: #2a2210; border: 1px solid var(--gold); color: var(--gold-hi); font-size: 15px; font-weight: 700;
+}
+.turn-alert.hidden { display: none; }
+.turn-alert.urgent { background: #3a1214; border-color: var(--red); color: #ffd7d7; animation: turn-alert-pulse 1s ease-in-out infinite; }
+@keyframes turn-alert-pulse { 50% { background: #5a161a; } }
 
 .search-row { display: flex; gap: 8px; padding: 4px 10px 8px; }
 #search {

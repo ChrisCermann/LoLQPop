@@ -832,6 +832,27 @@ function tick() {
     timeEl.classList.toggle("urgent", left < 8 && cs.turn.mine);
     const pct = cs.total_time_ms ? Math.min(100, (left * 1000 * 100) / cs.total_time_ms) : 0;
     $("cs-timebar").style.width = pct + "%";
+    renderTurnAlert(cs, left);
+  }
+}
+
+const TURN_ALERT_URGENT_S = 10;
+
+// My pick/ban is open but another tab is shown: a bar under the tabs leads back,
+// red and with a vibration once the time is nearly up
+function renderTurnAlert(cs, left) {
+  const action = cs.me.action;
+  const show = !!action && !cs.me.locked && app.tab !== "pick";
+  const alert = $("turn-alert");
+  alert.classList.toggle("hidden", !show);
+  if (!show) return;
+  const urgent = left < TURN_ALERT_URGENT_S;
+  const verb = action.type === "ban" ? "bannen" : "wählen";
+  alert.textContent = urgent ? `⏰ Noch ${Math.ceil(left)} s – jetzt ${verb}! Zur Auswahl →` : `Du bist dran: ${verb} – zur Auswahl →`;
+  alert.classList.toggle("urgent", urgent);
+  if (urgent && app.turnAlertVibrated !== action.id) {
+    app.turnAlertVibrated = action.id;
+    navigator.vibrate && navigator.vibrate([200, 100, 200]);
   }
 }
 
@@ -839,6 +860,7 @@ function tick() {
 
 $("btn-accept").addEventListener("click", () => send("ready_check", "accept"));
 for (const btn of document.querySelectorAll(".tab")) btn.addEventListener("click", () => setTab(btn.dataset.tab));
+$("turn-alert").addEventListener("click", () => setTab("pick"));
 $("btn-open-runes").addEventListener("click", () => {
   app.runesOpen = true;
   render();
