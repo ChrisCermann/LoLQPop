@@ -345,6 +345,7 @@ function setTab(tab, rerender = true) {
   app.tab = tab;
   for (const btn of document.querySelectorAll(".tab")) btn.classList.toggle("active", btn.dataset.tab === tab);
   for (const name of ["pick", "teams", "runes", "skins"]) $("tab-" + name).classList.toggle("hidden", name !== tab);
+  window.scrollTo(0, 0);
   if (rerender) render();
 }
 
@@ -407,6 +408,7 @@ function renderChamp(cs) {
   updateGrid(available, canChoose, isBan);
   $("picker").classList.toggle("hidden", !canChoose);
   renderBench(cs);
+  document.querySelector(".bans").classList.toggle("hidden", !!bench);
   const hint = $("grid-hint");
   hint.classList.toggle("hidden", canChoose || bench);
   hint.textContent = me.locked
@@ -688,9 +690,7 @@ $("btn-dodge").addEventListener("click", async () => {
   if (!cs || !cs.active) return;
   const question = cs.is_custom
     ? "Champion-Auswahl wirklich verlassen?"
-    : "Champion-Auswahl wirklich verlassen (Dodge)?
-
-Das gibt eine Queue-Sperre und kostet in Ranked LP.";
+    : "Champion-Auswahl wirklich verlassen (Dodge)?\n\nDas gibt eine Queue-Sperre und kostet in Ranked LP.";
   if (!window.confirm(question)) return;
   const result = await send("champ_select", "dodge", { confirm: true });
   if (result.ok) toast("Champion-Auswahl verlassen.", "info");

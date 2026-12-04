@@ -323,7 +323,7 @@ body.rune-editing .view.champ { padding-bottom: calc(24px + var(--safe-bottom));
   position: absolute; top: 6px; right: 6px; width: 14px; height: 14px; border-radius: 50%;
   background: conic-gradient(#f43f5e, #f59e0b, #22c55e, #3b82f6, #a855f7, #f43f5e); border: 2px solid var(--bg);
 }
-.chromas { margin-top: 14px; }
+.chromas { margin-bottom: 14px; }
 .chromas-list { display: flex; flex-wrap: wrap; gap: 10px; }
 .chroma {
   width: 48px; height: 48px; padding: 0; border-radius: 50%; overflow: hidden;

@@ -1,9 +1,10 @@
 """Demo mode: try the web app without a real match.
 
-Simulates a ready check followed by a ranked draft champ select. Champion
-names and icons are taken from the running League client if available.
+Simulates a lobby (a friend joins), the search, a ready check and a ranked
+draft champ select (or ARAM with --aram). Champion names, icons and skins are
+taken from the running League client if available (read-only).
 
-Usage: python tools/demo.py   (then open the printed URL)
+Usage: python tools/demo.py [--aram]   (then open the printed URL)
 """
 
 from __future__ import annotations
@@ -111,8 +112,12 @@ class DemoLcu:
         self.champ_ids = [c["id"] for c in champs if c["id"] < 10000]
         self.ready_check: dict[str, Any] | None = None
         self.session: dict[str, Any] | None = None
-        self.phase = "Matchmaking"
+        self.phase = "Lobby"
         self.turn_deadline = 0.0
+        self.aram = "--aram" in sys.argv
+        self.searching = False
+        self.lobby = make_lobby()
+        self.rerolls = 2
         # Rune pages: copied once from the real client (read-only), then changed only in memory
         self.rune_pages = self._load_json("/lol-perks/v1/pages") or []
         self.rune_pages = [p for p in self.rune_pages if not p.get("isTemporary")]
@@ -150,6 +155,20 @@ class DemoLcu:
             self.ready_check["playerResponse"] = "Declined"
             await self.emit("/lol-matchmaking/v1/ready-check", self.ready_check)
             return None
+        if path == "/lol-lobby/v2/lobby":
+            return copy.deepcopy(self.lobby)
+        if path == "/lol-lobby/v2/lobby/matchmaking/search":
+            self.searching = method == "POST"
+            self.phase = "Matchmaking" if self.searching else "Lobby"
+            await self.emit("/lol-gameflow/v1/gameflow-phase", self.phase)
+            await self.emit("/lol-matchmaking/v1/search", {"searchState": "Searching", "timeInQueue": 0, "estimatedQueueTime": 95} if self.searching else None, "Update" if self.searching else "Delete")
+            return None
+        if path == "/lol-summoner/v1/current-summoner/rerollPoints":
+            return {"numberOfRolls": self.rerolls, "maxRolls": 2}
+        if path.startswith("/lol-login/v1/session/invoke") and "quitV2" in path:
+            if self.session:
+                self.session = None  # run_champ_select notices and ends
+            return None
         if path.startswith("/lol-perks/v1/"):
             return await self.perks_request(method, path, body)
         if path.startswith("/lol-champ-select/v1/"):
@@ -162,8 +181,19 @@ class DemoLcu:
     # --- scenario -----------------------------------------------------------
 
     async def run(self) -> None:
-        await asyncio.sleep(3)
+        asyncio.ensure_future(self.friend_joins())
         while True:
+            self.phase = "Lobby"
+            await self.emit("/lol-gameflow/v1/gameflow-phase", self.phase)
+            await self.emit("/lol-lobby/v2/lobby", copy.deepcopy(self.lobby))
+            self.searching = False
+            while not self.searching:  # "Suche starten" in the app
+                await asyncio.sleep(0.3)
+            await asyncio.sleep(3)
+            if not self.searching:
+                continue
+            self.searching = False
+            await self.emit("/lol-matchmaking/v1/search", None, "Delete")
             self.phase = "ReadyCheck"
             await self.emit("/lol-gameflow/v1/gameflow-phase", self.phase)
             self.ready_check = {"state": "InProgress", "playerResponse": "None", "timer": 0.0}
@@ -179,9 +209,15 @@ class DemoLcu:
                 await self.run_champ_select()
             self.ready_check = None
             await self.emit("/lol-matchmaking/v1/ready-check", None, "Delete")
-            self.phase = "Matchmaking"
-            await self.emit("/lol-gameflow/v1/gameflow-phase", self.phase)
-            await asyncio.sleep(5)
+
+    async def friend_joins(self) -> None:
+        await asyncio.sleep(6)
+        self.lobby["members"].append(
+            {"puuid": "demo-friend", "gameName": "Buddy", "gameTag": "EUW", "isLeader": False, "summonerIconId": 588,
+             "firstPositionPreference": "UTILITY", "secondPositionPreference": "BOTTOM"}
+        )
+        self.lobby["invitations"] = []
+        await self.emit("/lol-lobby/v2/lobby", copy.deepcopy(self.lobby))
 
     async def start_champ_select(self) -> None:
         if self.session:
@@ -190,7 +226,7 @@ class DemoLcu:
         await self.emit("/lol-matchmaking/v1/ready-check", None, "Delete")
         self.phase = "ChampSelect"
         await self.emit("/lol-gameflow/v1/gameflow-phase", self.phase)
-        self.session = make_session(self.champ_ids)
+        self.session = make_aram_session(self.champ_ids) if self.aram else make_session(self.champ_ids)
         self.start_turn(30)
         await self.push_session()
 
@@ -202,6 +238,8 @@ class DemoLcu:
         return [c for c in self.champ_ids if c not in taken]
 
     async def push_session(self) -> None:
+        if not self.session:
+            return
         left = max(0.0, self.turn_deadline - asyncio.get_running_loop().time())
         self.session["timer"]["adjustedTimeLeftInPhase"] = int(left * 1000)
         await self.emit("/lol-champ-select/v1/session", copy.deepcopy(self.session))
@@ -215,6 +253,16 @@ class DemoLcu:
     async def run_champ_select(self) -> None:
         import random
 
+        if self.aram:
+            self.start_turn(60)
+            for _ in range(120):
+                if not self.session:
+                    break
+                await asyncio.sleep(0.5)
+                await self.push_session()
+            self.session = None
+            await self.emit("/lol-champ-select/v1/session", None, "Delete")
+            return
         while self.session:
             group = self.current_group()
             if group is None:
@@ -229,6 +277,8 @@ class DemoLcu:
             await self.push_session()
             for _ in range(60):  # up to 30 s per turn
                 await asyncio.sleep(0.5)
+                if not self.session:  # left (dodge)
+                    break
                 for a in group:
                     if a["actorCellId"] != 2 and not a["completed"] and random.random() < 0.15:
                         a["championId"] = random.choice(self.available())
@@ -237,6 +287,8 @@ class DemoLcu:
                         await self.push_session()
                 if all(a["completed"] for a in group):
                     break
+            if not self.session:
+                break
             for a in group:  # time ran out: complete whatever is left
                 if not a["completed"]:
                     a["completed"], a["isInProgress"] = True, False
@@ -287,9 +339,32 @@ class DemoLcu:
             return self.available()
         if path == "/lol-champ-select/v1/session":
             return self.session
+        me = next(p for p in self.session["myTeam"] if p["cellId"] == self.session["localPlayerCellId"])
         if path == "/lol-champ-select/v1/session/my-selection":
-            me = self.session["myTeam"][2]
-            me["spell1Id"], me["spell2Id"] = body["spell1Id"], body["spell2Id"]
+            if "selectedSkinId" in body:
+                me["selectedSkinId"] = body["selectedSkinId"]
+            else:
+                me["spell1Id"], me["spell2Id"] = body["spell1Id"], body["spell2Id"]
+            await self.push_session()
+            return None
+        if path == "/lol-champ-select/v1/skin-carousel-skins":
+            return await asyncio.to_thread(self.skin_carousel, me["championId"] or me["championPickIntent"])
+        if path.startswith("/lol-champ-select/v1/session/bench/swap/"):
+            new = int(path.rsplit("/", 1)[1])
+            bench = self.session["benchChampions"]
+            bench[:] = [b for b in bench if b["championId"] != new] + [{"championId": me["championId"], "isPriority": False}]
+            me["championId"], me["selectedSkinId"] = new, new * 1000
+            await self.push_session()
+            return None
+        if path == "/lol-champ-select/v1/session/my-selection/reroll":
+            import random
+
+            if self.rerolls <= 0:
+                raise LcuError("No rerolls", 400)
+            self.rerolls -= 1
+            self.session["benchChampions"].append({"championId": me["championId"], "isPriority": False})
+            me["championId"] = random.choice(self.available())
+            me["selectedSkinId"] = me["championId"] * 1000
             await self.push_session()
             return None
         if "/actions/" in path:
@@ -314,6 +389,44 @@ class DemoLcu:
             await self.push_session()
             return None
         raise LcuError("Not found", 404)
+
+
+    def skin_carousel(self, champion_id: int) -> list[dict]:
+        """Skins of the champion from the real client's game data, all marked as owned."""
+        if not champion_id:
+            return []
+        try:
+            data = json.loads(self.assets.get(f"/lol-game-data/assets/v1/champions/{champion_id}.json")[0])
+        except (LcuError, ValueError):
+            return []
+        return [
+            {"id": sk["id"], "championId": champion_id, "name": sk["name"], "unlocked": True, "disabled": False,
+             "tilePath": sk.get("tilePath"),
+             "childSkins": [{"id": c["id"], "name": c.get("name", ""), "unlocked": True, "colors": c.get("colors", []),
+                             "chromaPreviewPath": c.get("chromaPath")} for c in sk.get("chromas") or []]}
+            for sk in data.get("skins") or []
+        ]
+
+
+def make_lobby() -> dict[str, Any]:
+    me = {"puuid": "demo-me", "gameName": "Me", "gameTag": "EUW", "isLeader": True, "summonerIconId": 29,
+          "firstPositionPreference": "MIDDLE", "secondPositionPreference": "TOP"}
+    return {"partyId": "demo", "canStartActivity": True, "localMember": me, "members": [me],
+            "invitations": [{"toSummonerName": "Buddy", "state": "Pending"}],
+            "gameConfig": {"queueId": 420, "maxLobbySize": 5, "isCustom": False, "showPositionSelector": True}}
+
+
+def make_aram_session(champ_ids: list[int]) -> dict[str, Any]:
+    import random
+
+    picks = random.sample(champ_ids, 10)
+    session = make_session(champ_ids)
+    session.update(benchEnabled=True, allowRerolling=True, actions=[],
+                   benchChampions=[{"championId": c, "isPriority": False} for c in picks[5:8]])
+    for p, champ in zip(session["myTeam"], picks):
+        p.update(championId=champ, assignedPosition="", selectedSkinId=champ * 1000)
+    session["theirTeam"] = []
+    return session
 
 
 async def main() -> None:
@@ -343,6 +456,9 @@ async def main() -> None:
         async def ready_check(self, auto_accept: bool) -> None:
             print("(Demo) Push: Match gefunden")
 
+        async def lobby_join(self, name: str, members: int, size: int) -> None:
+            print(f"(Demo) Push: {name} ist deiner Lobby beigetreten ({members}/{size})")
+
     lcu = DemoLcu(bus, assets, champs, spells)
     controller = Controller(config, lcu, bus, _Notifier())
     for cls in FEATURES:
@@ -350,7 +466,7 @@ async def main() -> None:
     await controller.on_status(ConnectionStatus.CONNECTED)
 
     url = f"http://127.0.0.1:{config.server.port}/?token={config.server.token}"
-    print(f"\nDemo läuft: {url}\nIn ein paar Sekunden kommt ein Ready-Check. Beenden mit Strg+C.\n")
+    print(f"\nDemo läuft: {url}\nIn der Lobby auf „Suche starten“ tippen. Beenden mit Strg+C.\n")
     server = uvicorn.Server(uvicorn.Config(create_app(controller, start_controller=False), host="127.0.0.1",
                                            port=config.server.port, log_level="warning"))
     await asyncio.gather(server.serve(), lcu.run())

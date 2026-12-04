@@ -2,8 +2,9 @@
 
 LoLQPop läuft auf deinem Windows-PC neben dem League-Client und stellt eine Web-App fürs Handy bereit. Damit kannst du:
 
+- **die Lobby sehen und die Suche starten**: wer drin ist, mit Positionen, Push-Nachricht, wenn jemand beitritt,
 - **Matches annehmen oder ablehnen**, mit Push-Nachricht aufs Handy (über [ntfy](https://ntfy.sh)) und Countdown,
-- **die Champion-Auswahl bedienen**: Teams, Banns, Timer und wer dran ist; Champion suchen, hovern, Lock-in (für Pick und Bann), Beschwörerzauber wählen,
+- **die Champion-Auswahl bedienen**: Teams, Banns, Timer und wer dran ist; Champion suchen, hovern, Lock-in (für Pick und Bann), Beschwörerzauber, Runen und Skins wählen; in ARAM von der Bank tauschen und neu würfeln,
 - optional **automatisch annehmen**, ganz ohne Handy.
 
 Alles aktualisiert sich live, Neuladen ist nicht nötig. Die App lässt sich wie eine normale App auf den Homescreen legen (PWA).
@@ -24,7 +25,7 @@ Jeder nutzt LoLQPop auf seinem **eigenen PC** mit seinem eigenen League-Client u
    - Manche Virenscanner melden mit PyInstaller gebaute Programme fälschlich. Wer sichergehen will, nutzt die Python-Variante unten. Der Quellcode liegt komplett hier im Repo, und die `.exe` wird automatisch von GitHub Actions aus genau diesem Code gebaut.
 4. Weiter mit [Handy verbinden](#handy-verbinden).
 
-Updates: neue `LoLQPop.exe` herunterladen und die alte im selben Ordner ersetzen. Die `config.toml` bleibt erhalten.
+**Updates:** Ab Version 1.3.0 sucht LoLQPop selbst nach neuen Versionen (beim Start und alle 6 Stunden). Gibt es eine, erscheint eine Windows-Benachrichtigung; installiert wird erst nach Rechtsklick aufs Tray-Symbol → **„Update auf Version … installieren“**. Die neue `.exe` wird gegen ihre Prüfsumme (`LoLQPop.exe.sha256` im Release) geprüft, ersetzt die alte im selben Ordner und startet neu – nie während eines Matches. `config.toml` und die Anmeldung auf dem Handy bleiben erhalten, die Handy-App lädt sich von selbst neu. Wer noch eine ältere Version hat, lädt die `.exe` einmal von Hand herunter und ersetzt die alte. Über **„Nach Updates suchen“** im Tray-Menü lässt sich jederzeit prüfen.
 
 ## Installation mit Python (Alternative)
 
@@ -114,12 +115,15 @@ Hinweise:
 | `[ready_check]` | `auto_accept` | `true` = Matches automatisch annehmen |
 | | `auto_accept_delay` | Sekunden bis zum automatischen Annehmen |
 | `[champ_select]` | `favorites` | Champions, die oben im Raster stehen, z. B. `["Ahri", "Miss Fortune", "Kai'Sa"]` |
+| `[lobby]` | `notify_join` | `true` = Push-Nachricht, wenn jemand deiner Lobby beitritt |
+| `[update]` | `check` | `true` = nach neuen Versionen suchen (nur `.exe`, installiert wird erst nach Rückfrage) |
 | `[lcu]` | `lockfile` | Pfad zur `lockfile` des Clients. Wird sie nicht gefunden, liest LoLQPop die Zugangsdaten aus dem laufenden `LeagueClientUx.exe`. |
 
 Die Datei liegt neben der `LoLQPop.exe` bzw. im Projektordner. Nach Änderungen im Tray-Menü **„Neu starten“** wählen.
 
 ## Bedienung
 
+- **Lobby:** Modus, alle Mitglieder mit Icon, Riot-ID und gewünschten Positionen (👑 = Leiter), freie Plätze und offene Einladungen. Als Leiter startest du mit **„Suche starten“** die Warteschlange; während der Suche gibt es **„Suche abbrechen“**.
 - **Ready-Check:** großer grüner Button „Annehmen“, darunter „Ablehnen“. Der Ring zeigt die verbleibende Zeit.
 - **Champion-Auswahl:**
   - Oben stehen Phase, wer gerade dran ist, und der Timer; darunter beide Teams (dein Slot ist hervorgehoben, wer gerade wählt, hat einen goldenen Rahmen) und die Banns.
@@ -127,13 +131,16 @@ Die Datei liegt neben der `LoLQPop.exe` bzw. im Projektordner. Nach Änderungen 
   - **„Lock-in“** bzw. **„Bannen“** unten rechts legt fest.
   - Die zwei Symbole unten links sind deine **Beschwörerzauber**. Antippen und Zauber wählen; wählst du den Zauber aus dem anderen Slot, werden beide getauscht.
   - **„✓ verfügbar“** blendet nicht wählbare Champions aus (bereits gewählt, gebannt oder nicht im Besitz).
-  - Oben gibt es drei Reiter: **Auswahl**, **Teams** und **Runen**.
+  - Oben gibt es vier Reiter: **Auswahl**, **Teams**, **Runen** und **Skins**. Jede neue Champion-Auswahl startet auf „Auswahl“.
+  - **ARAM** (auch ARAM: Mayhem): Es gibt keinen Pick-Zug. Die App zeigt deinen zugewiesenen Champion, **„Neu würfeln“** mit den verbleibenden Würfen und die **Bank** – antippen tauscht. Damit neue Modi geprüft werden können, speichert LoLQPop pro ARAM-Spiel eine Session in `champselect-aram.json` neben der `config.toml` (bleibt auf deinem PC).
 - **Teams:** beide Teams groß mit Champion, Position, Spielername und Beschwörerzaubern deines Teams, dazu Status („Gelockt“, „Wählt gerade …“) und alle Banns. Gegnerische Champions erscheinen erst nach deren Lock-in; ihre Hovers zeigt League auch im Client nicht.
+  - Ganz unten: **„Champion-Auswahl verlassen“** (nach Rückfrage). In Warteschlangen ist das ein Dodge mit Queue-Sperre und in Ranked LP-Verlust.
+- **Skins:** sobald ein Champion gewählt (oder als Absicht gesetzt) ist, erscheinen deine freigeschalteten Skins. Antippen wählt den Skin; hat er Chromas (bunter Punkt), stehen sie oben zur Auswahl.
 - **Runen** (in der Champion-Auswahl oder über „Runen bearbeiten“ auf dem Startbildschirm der App):
-  - **Seite antippen** macht sie zur aktiven Seite.
+  - **Seite antippen** macht sie zur aktiven Seite, **✎ daneben** öffnet sie im Editor.
   - **Empfohlen für …:** Riots Runen-Empfehlungen für deinen Champion und deine Position. **„Übernehmen“** speichert sie in eine Seite namens „LoLQPop“ und aktiviert sie; **„Anpassen“** öffnet sie vorher im Editor.
   - Gibt es noch keine Seite „LoLQPop“ und sind alle Seiten belegt, fragt die App, ob die aktive Seite überschrieben werden soll.
-  - **Editor:** Haupt- und Nebenpfad, Schlüsselrune, Runen pro Reihe (im Nebenpfad zwei aus verschiedenen Reihen) und die drei Werte. Ungültige Kombinationen werden vor dem Speichern erkannt.
+  - **Editor:** Haupt- und Nebenpfad, Schlüsselrune, Runen pro Reihe (im Nebenpfad zwei aus verschiedenen Reihen) und die drei Werte. Ungültige Kombinationen werden vor dem Speichern erkannt. Solange der Editor offen ist, ist die Lock-in-Leiste ausgeblendet, damit „Speichern“ nicht mit „Lock-in“ verwechselt wird.
 - Fehler (z. B. „Du bist gerade nicht an der Reihe“, Client nicht gestartet, Verbindung zum PC weg) erscheinen als rote Meldung. Die Verbindung wird automatisch wiederhergestellt, auch nach einem Neustart des League-Clients.
 
 ## Zugriff von unterwegs (optional)
@@ -161,9 +168,10 @@ Zum Ausprobieren der Oberfläche:
 
 ```powershell
 .\.venv\Scripts\python.exe tools\demo.py
+.\.venv\Scripts\python.exe tools\demo.py --aram
 ```
 
-Die Demo simuliert einen Ready-Check und eine Ranked-Draft-Auswahl mit Bots. Läuft der League-Client, kommen Champion-Namen und Icons von dort. Sie läuft nur auf `127.0.0.1:8766`, ist also nur am PC selbst erreichbar und stört eine laufende LoLQPop-Instanz nicht.
+Die Demo simuliert eine Lobby (nach ein paar Sekunden tritt „Buddy“ bei), die Suche, einen Ready-Check und eine Ranked-Draft-Auswahl mit Bots, mit `--aram` eine ARAM-Auswahl mit Bank. Skins kommen aus den Spieldaten des Clients, alle als freigeschaltet. Läuft der League-Client, kommen Champion-Namen und Icons von dort. Sie läuft nur auf `127.0.0.1:8766`, ist also nur am PC selbst erreichbar und stört eine laufende LoLQPop-Instanz nicht.
 
 ## Entwicklung
 
@@ -196,6 +204,7 @@ lolqpop/
   tray.py            Tray-Symbol mit Menü und Status
   runtime.py         Logdatei, Einzelinstanz, Server-Thread
   autostart.py       Eintrag „Mit Windows starten“
+  updater.py         Updates aus den GitHub-Releases
   config.py          config.toml laden und prüfen
   controller.py      verbindet LCU, Events und Features
   game_data.py       Champion- und Zauberdaten
@@ -206,8 +215,9 @@ lolqpop/
   features/
     base.py          Basisklasse Feature
     gameflow.py      Client-Phase, Warteschlange
+    lobby.py         Lobby, Suche starten/abbrechen, Beitritts-Push
     ready_check.py   Ready-Check, Push, Auto-Accept
-    champ_select.py  Champion-Auswahl
+    champ_select.py  Champion-Auswahl, Skins, ARAM-Bank, Dodge
     runes.py         Runenseiten, Empfehlungen, Editor
   notify/ntfy.py     Push-Nachrichten
   web/
