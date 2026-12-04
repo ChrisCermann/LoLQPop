@@ -43,6 +43,7 @@
     <div class="received-invites"></div>
     <button id="btn-create-lobby" class="btn btn-accept idle-main-btn" type="button">Lobby erstellen</button>
     <button id="btn-open-runes" class="btn btn-secondary idle-btn" type="button">Runen bearbeiten</button>
+    <button id="btn-open-favs" class="btn btn-secondary idle-btn open-favs" type="button">★ Favoriten</button>
     <label class="toggle-row">
       <span class="toggle-text"><b>Auto-Accept</b><span class="muted small">Matches automatisch annehmen</span></span>
       <input type="checkbox" class="auto-accept-toggle">
@@ -99,7 +100,22 @@
     <button id="btn-search-start" class="btn btn-accept lobby-btn" type="button">Suche starten</button>
     <button id="btn-search-cancel" class="btn btn-decline lobby-btn hidden" type="button">Suche abbrechen</button>
     <button id="btn-lobby-runes" class="btn btn-secondary lobby-btn" type="button">Runen bearbeiten</button>
+    <button class="btn btn-secondary lobby-btn open-favs" type="button">★ Favoriten</button>
     <button id="btn-leave-lobby" class="btn btn-leave-lobby lobby-btn" type="button">Lobby verlassen</button>
+  </section>
+
+  <!-- Favorite champions: shown first in champ select -->
+  <section id="view-favs" class="view hidden">
+    <div class="view-head">
+      <button id="btn-favs-back" class="back-btn" type="button">‹ Zurück</button>
+      <h2>Favoriten</h2>
+    </div>
+    <p class="muted small">Antippen macht einen Champion zum Favoriten oder nimmt ihn wieder raus. Favoriten stehen in der Champion-Auswahl ganz oben, in dieser Reihenfolge.</p>
+    <div id="fav-list" class="fav-list"></div>
+    <div class="search-row">
+      <input id="fav-search" type="search" placeholder="Champion suchen …" autocomplete="off" autocapitalize="off" spellcheck="false">
+    </div>
+    <div id="fav-grid" class="grid"></div>
   </section>
 
   <!-- Runes outside of champ select -->
@@ -289,5 +305,6 @@
   <script src="/static/app.js"></script>
   <script src="/static/runes.js"></script>
   <script src="/static/lobby.js"></script>
+  <script src="/static/favorites.js"></script>
 </body>
 </html>

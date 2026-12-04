@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import secrets
 import sys
@@ -149,9 +150,16 @@ def _fill_secrets(text: str) -> str:
     return text
 
 
-def save_setting(path: Path, section: str, key: str, value: bool) -> None:
-    """Write one true/false setting into config.toml, keeping comments and everything else."""
-    literal = "true" if value else "false"
+def toml_literal(value: bool | list[str]) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    # JSON string escaping is valid for TOML basic strings
+    return "[" + ", ".join(json.dumps(item, ensure_ascii=False) for item in value) + "]"
+
+
+def save_setting(path: Path, section: str, key: str, value: bool | list[str]) -> None:
+    """Write one setting (true/false or a list of strings) into config.toml, keeping comments and everything else."""
+    literal = toml_literal(value)
     lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
     in_section = False
     section_end = None
@@ -165,6 +173,13 @@ def save_setting(path: Path, section: str, key: str, value: bool) -> None:
             continue
         if in_section and re.match(rf"\s*{re.escape(key)}\s*=", line):
             ending = "\r\n" if line.endswith("\r\n") else "\n"
+            # a list written over several lines: drop the old continuation lines
+            value_part = line.split("=", 1)[1].split("#", 1)[0]
+            if "[" in value_part and "]" not in value_part:
+                end = i + 1
+                while end < len(lines) and "]" not in lines[end].split("#", 1)[0]:
+                    end += 1
+                del lines[i + 1 : end + 1]
             lines[i] = f"{key} = {literal}{ending}"
             path.write_text("".join(lines), encoding="utf-8")
             return

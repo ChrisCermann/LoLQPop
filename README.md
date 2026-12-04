@@ -114,7 +114,7 @@ Hinweise:
 | `[ntfy]` | `enabled`, `server`, `topic` | Push-Nachrichten an/aus, Server, Topic |
 | `[ready_check]` | `auto_accept` | `true` = Matches automatisch annehmen |
 | | `auto_accept_delay` | Sekunden bis zum automatischen Annehmen |
-| `[champ_select]` | `favorites` | Champions, die oben im Raster stehen, z. B. `["Ahri", "Miss Fortune", "Kai'Sa"]` |
+| `[champ_select]` | `favorites` | Champions, die oben im Raster stehen, z. B. `["Ahri", "Miss Fortune", "Kai'Sa"]`. Bequemer in der App: **★ Favoriten** auf dem Startbildschirm oder in der Lobby |
 | `[lobby]` | `notify_join` | `true` = Push-Nachricht, wenn jemand deiner Lobby beitritt |
 | | `notify_invite` | `true` = Push-Nachricht, wenn dich jemand in eine Lobby einlädt |
 | `[end_of_game]` | `notify_result` | `true` = Push-Nachricht mit dem Ergebnis nach dem Spiel |
@@ -126,6 +126,7 @@ Die Datei liegt neben der `LoLQPop.exe` bzw. im Projektordner. Nach Änderungen 
 ## Bedienung
 
 - **Lobby:** Modus, alle Mitglieder mit Icon, Riot-ID und gewünschten Positionen (👑 = Leiter), freie Plätze und offene Einladungen. Als Leiter startest du mit **„Suche starten“** die Warteschlange; während der Suche gibt es **„Suche abbrechen“**. Darunter steht der **Lobby-Chat**: Nachrichten der Gruppe lesen und schreiben, auch während der Suche.
+- **★ Favoriten** (Startbildschirm und Lobby): Champions antippen, um sie zu Favoriten zu machen oder wieder zu entfernen. Favoriten stehen in der Champion-Auswahl ganz oben; gespeichert wird in der `config.toml`.
   - **Lobby erstellen** (Startbildschirm) bzw. **Modus ändern** (als Leiter): Liste der Modi, die der Client gerade anbietet, gruppiert wie im Client.
   - **Benutzerdefiniert** (unten in derselben Liste): Übungstool allein oder ein eigenes Spiel (Kluft, ARAM, Blind/Draft/Turnier) mit Name und optionalem Passwort. Die Lobby zeigt beide Teams samt Bots und freien Plätzen; der Leiter startet mit **„Spiel starten“** direkt die Champion-Auswahl.
   - **Positionen:** erste und zweite Position wählen (bei „Fill“ entfällt die zweite).

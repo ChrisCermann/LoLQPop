@@ -9,7 +9,7 @@ import re
 import time
 from typing import Any
 
-from ..config import APP_DIR
+from ..config import APP_DIR, save_setting
 from ..lcu import LcuError, LcuEvent
 from .base import ActionError, Feature, int_arg
 
@@ -37,6 +37,7 @@ QUIT_URI = "/lol-lobby-team-builder/champ-select/v1/session/quit"
 # After leaving, check this many times (delay LOCK_CONFIRM_DELAY) whether champ select is really over
 LEAVE_CONFIRM_CHECKS = 6
 ASSET_PREFIX = "/lol-game-data/assets/"
+MAX_FAVORITES = 30
 HEX_COLOR = re.compile(r"#[0-9a-fA-F]{3,8}")
 DEBUG_DUMP_PATH = APP_DIR / "champselect-debug.json"
 # After a lock-in request, check the session this many times with this delay (seconds)
@@ -474,6 +475,30 @@ class ChampSelectFeature(Feature):
             pickable = self._effective_pickable()
             if pickable and champion_id not in pickable:
                 raise ActionError("Dieser Champion ist nicht verfügbar.")
+
+    async def action_set_favorites(self, payload: dict[str, Any]) -> list[int]:
+        """Favorites from the phone (ordered champion ids), kept as names in config.toml."""
+        ids = payload.get("champion_ids")
+        if not isinstance(ids, list) or not all(isinstance(i, int) and not isinstance(i, bool) for i in ids):
+            raise ActionError("Ungültige Favoritenliste.")
+        if len(ids) > MAX_FAVORITES:
+            raise ActionError(f"Höchstens {MAX_FAVORITES} Favoriten.")
+        names: list[str] = []
+        for champion_id in dict.fromkeys(ids):  # keep order, drop duplicates
+            champion = self.ctx.game_data.champions.get(champion_id)
+            if champion is None or champion.variant:
+                raise ActionError("Diesen Champion kenne ich nicht.")
+            names.append(champion.name)
+        self.ctx.config.champ_select.favorites = names
+        log.info("Favorites changed (%d champions)", len(names))
+        path = self.ctx.config.path
+        if path is not None:
+            try:
+                await asyncio.to_thread(save_setting, path, "champ_select", "favorites", names)
+            except OSError as exc:
+                log.warning("Could not save favorites: %s", exc)
+                raise ActionError("Favoriten sind geändert, konnten aber nicht gespeichert werden.") from exc
+        return self.ctx.game_data.resolve_favorites(names)
 
     async def action_hover(self, payload: dict[str, Any]) -> None:
         """Select a champion without locking it (or set the pick intent before my turn)."""

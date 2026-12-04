@@ -150,6 +150,21 @@ button { font: inherit; color: inherit; cursor: pointer; }
 }
 .champ-btn span { font-size: 11px; color: var(--muted); max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .champ-btn.fav img { border-color: rgba(200, 155, 60, .35); }
+/* favorites page */
+#view-favs .grid { padding: 0; }
+#view-favs .search-row { padding: 4px 0 8px; }
+.champ-btn.fav-on img { border-color: var(--gold-hi); box-shadow: 0 0 10px rgba(240, 198, 97, .45); }
+.champ-btn.fav-on::before {
+  content: "★"; position: absolute; top: 2px; right: 6px; z-index: 1; color: var(--gold-hi); font-size: 16px;
+  text-shadow: 0 0 4px #000;
+}
+.fav-list { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 10px; }
+.fav-chip {
+  display: flex; align-items: center; gap: 6px; padding: 4px 8px 4px 4px; border-radius: 999px;
+  background: var(--panel-2); border: 1px solid var(--gold); color: var(--text); font: inherit; font-size: 14px;
+}
+.fav-chip img { width: 28px; height: 28px; border-radius: 50%; }
+.fav-chip i { font-style: normal; color: var(--muted); font-size: 12px; }
 .champ-btn.selected img { border-color: var(--gold-hi); box-shadow: 0 0 12px rgba(240, 198, 97, .6); }
 .champ-btn.selected span { color: var(--gold-hi); font-weight: 700; }
 .champ-btn.unavailable { opacity: .25; filter: grayscale(1); pointer-events: none; }

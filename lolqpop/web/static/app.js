@@ -166,6 +166,7 @@ async function loadGameData(version) {
   }
   app.champsById = new Map(app.gameData.champions.map((c) => [c.id, c]));
   app.spellsById = new Map(app.gameData.spells.map((s) => [s.id, s]));
+  if (window.favoritesUI) favoritesUI.reset();
   buildGrid();
   render();
 }
@@ -211,6 +212,9 @@ function render() {
   } else if (app.runesOpen) {
     show("view-runes");
     window.runesUI && runesUI.mount($("runes-home"));
+  } else if (app.favsOpen) {
+    show("view-favs");
+    window.favoritesUI && favoritesUI.renderFavs();
   } else if (f.end_of_game && f.end_of_game.active && app.eogClosed !== f.end_of_game.game_id) {
     renderEndOfGame(f.end_of_game);
     show("view-eog");
@@ -402,6 +406,7 @@ function renderOverview(cs) {
 // Every new champ select starts on the pick tab, whatever was open last time
 function startChampSelect() {
   app.runesOpen = false;
+  app.favsOpen = false;
   app.chatSeen = new Set();
   if (window.runesUI) runesUI.closeEditor();
   if (app.tab !== "pick") setTab("pick", false);
