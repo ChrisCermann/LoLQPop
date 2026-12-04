@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import time
 from typing import Any
 
@@ -19,6 +20,9 @@ SESSION_URI = f"{BASE}/session"
 PICKABLE_URI = f"{BASE}/pickable-champion-ids"
 BANNABLE_URI = f"{BASE}/bannable-champion-ids"
 MY_SELECTION_URI = f"{SESSION_URI}/my-selection"
+SKINS_URI = f"{BASE}/skin-carousel-skins"
+ASSET_PREFIX = "/lol-game-data/assets/"
+HEX_COLOR = re.compile(r"#[0-9a-fA-F]{3,8}")
 DEBUG_DUMP_PATH = APP_DIR / "champselect-debug.json"
 # After a lock-in request, check the session this many times with this delay (seconds)
 LOCK_CONFIRM_CHECKS = 3
@@ -69,7 +73,49 @@ def _player(p: dict[str, Any], local_cell: Any, locked_cells: set[int], acting_c
         "is_me": ally and cell == local_cell,
         "spell1_id": p.get("spell1Id") or 0,
         "spell2_id": p.get("spell2Id") or 0,
+        "skin_id": p.get("selectedSkinId") or 0,
     }
+
+
+def _asset(path: Any) -> str:
+    """Only game asset paths can be shown through the icon proxy."""
+    return path if isinstance(path, str) and path.startswith(ASSET_PREFIX) else ""
+
+
+def _color(value: Any) -> str:
+    """Chroma colors end up in a style attribute: only plain hex colors."""
+    return value if isinstance(value, str) and HEX_COLOR.fullmatch(value) else ""
+
+
+def build_skins(carousel: Any, champion_id: int) -> list[dict[str, Any]]:
+    """Owned skins (and chromas) of my champion from /skin-carousel-skins."""
+    if not isinstance(carousel, list) or not champion_id:
+        return []
+    skins = []
+    for skin in carousel:
+        if not isinstance(skin, dict) or skin.get("championId") != champion_id:
+            continue
+        if not skin.get("unlocked") or skin.get("disabled"):
+            continue
+        chromas = [
+            {
+                "id": c.get("id"),
+                "name": c.get("name") or "",
+                "color": _color(next(iter(c.get("colors") or []), "")),
+                "icon": _asset(c.get("chromaPreviewPath")),
+            }
+            for c in skin.get("childSkins") or []
+            if isinstance(c, dict) and c.get("unlocked") and not c.get("disabled") and isinstance(c.get("id"), int)
+        ]
+        skins.append(
+            {
+                "id": skin.get("id"),
+                "name": skin.get("name") or "",
+                "tile": _asset(skin.get("tilePath")) or _asset(skin.get("loadScreenPath")),
+                "chromas": chromas,
+            }
+        )
+    return [s for s in skins if isinstance(s["id"], int)]
 
 
 def build_view(session: dict[str, Any]) -> dict[str, Any]:
@@ -112,6 +158,7 @@ def build_view(session: dict[str, Any]) -> dict[str, Any]:
             "locked": bool(me and me["locked"]),
             "spell1_id": me["spell1_id"] if me else 0,
             "spell2_id": me["spell2_id"] if me else 0,
+            "skin_id": me["skin_id"] if me else 0,
             "action": (
                 {"id": current.get("id"), "type": current.get("type"), "champion_id": current.get("championId") or 0}
                 if current
@@ -137,6 +184,8 @@ class ChampSelectFeature(Feature):
         self._pickable: list[int] = []
         self._bannable: list[int] = []
         self._last_action_key: tuple[Any, ...] | None = None
+        self._skins_raw: Any = None
+        self._skins_champion = 0
 
     # --- state updates -------------------------------------------------
 
@@ -160,12 +209,16 @@ class ChampSelectFeature(Feature):
         elif event.uri == BANNABLE_URI and isinstance(event.data, list):
             self._bannable = event.data
             self.ctx.changed()
+        elif event.uri == SKINS_URI:
+            self._skins_raw = None if deleted else event.data
+            self.ctx.changed()
 
     async def _set_session(self, session: Any) -> None:
         self._session = session if isinstance(session, dict) else None
         self._received_at = time.monotonic()
         if self._session is None:
             self._pickable, self._bannable, self._last_action_key = [], [], None
+            self._skins_raw, self._skins_champion = None, 0
         else:
             # Availability changes with every turn (picks/bans of others), refresh when it advances
             current = my_current_action(self._session)
@@ -178,7 +231,21 @@ class ChampSelectFeature(Feature):
             if key != self._last_action_key:
                 self._last_action_key = key
                 await self._refresh_available()
+            champion = build_view(self._session)["me"]["champion_id"]
+            if champion != self._skins_champion:
+                self._skins_champion = champion
+                await self._refresh_skins()
         self.ctx.changed()
+
+    async def _refresh_skins(self) -> None:
+        if not self._skins_champion:
+            self._skins_raw = None
+            return
+        try:
+            self._skins_raw = await self.ctx.lcu.request("GET", SKINS_URI)
+        except LcuError as exc:
+            log.debug("Could not load skins: %s", exc.message)
+            self._skins_champion = 0  # try again with the next session update
 
     async def _refresh_available(self) -> None:
         for uri, attr in ((PICKABLE_URI, "_pickable"), (BANNABLE_URI, "_bannable")):
@@ -196,6 +263,7 @@ class ChampSelectFeature(Feature):
         elapsed_ms = int((time.monotonic() - self._received_at) * 1000)
         view["time_left_ms"] = max(0, view["time_left_ms"] - elapsed_ms)
         view["pickable"] = self._pickable
+        view["skins"] = build_skins(self._skins_raw, view["me"]["champion_id"])
         view["bannable"] = self._bannable
         gameflow = self.ctx.get_feature("gameflow")
         view["spells"] = self.ctx.game_data.spells_for_mode(getattr(gameflow, "game_mode", ""))
@@ -305,3 +373,14 @@ class ChampSelectFeature(Feature):
         if known and (spell1 not in known or spell2 not in known):
             raise ActionError("Unbekannter Beschwörerzauber.")
         await self.ctx.lcu.request("PATCH", MY_SELECTION_URI, {"spell1Id": spell1, "spell2Id": spell2})
+
+    async def action_skin(self, payload: dict[str, Any]) -> None:
+        """Choose one of my skins (or a chroma) for the selected champion."""
+        session = self._require_session()
+        skin_id = int_arg(payload, "skin_id")
+        champion = build_view(session)["me"]["champion_id"]
+        owned = {s["id"] for s in build_skins(self._skins_raw, champion)}
+        owned |= {c["id"] for s in build_skins(self._skins_raw, champion) for c in s["chromas"]}
+        if skin_id not in owned:
+            raise ActionError("Diesen Skin besitzt du nicht.")
+        await self.ctx.lcu.request("PATCH", MY_SELECTION_URI, {"selectedSkinId": skin_id})

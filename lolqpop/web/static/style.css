@@ -298,4 +298,36 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .perk-caption { text-align: center; font-size: 13px; color: var(--gold-hi); margin-bottom: 4px; }
 .editor-buttons { display: flex; gap: 8px; margin-top: 14px; }
 .editor-buttons .btn { padding: 14px; font-size: 17px; }
-.btn-save { background: linear-gradient(180deg, var(--gold-hi), var(--gold)); color: #1b1305; }
+.btn-save { background: var(--blue); color: #fff; }
+body.rune-editing .dock { display: none; }
+body.rune-editing .view.champ { padding-bottom: calc(24px + var(--safe-bottom)); }
+.rune-page-row { display: flex; gap: 6px; }
+.rune-page-row .rune-page { flex: 1; min-width: 0; }
+.rp-edit {
+  flex: none; width: 52px; border-radius: 12px; border: 1px solid var(--line);
+  background: var(--panel); color: var(--gold-hi); font-size: 22px;
+}
+
+/* --- skins --- */
+#tab-skins { padding: 6px 10px 10px; }
+.skins-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
+.skin {
+  position: relative; display: flex; flex-direction: column; gap: 4px; padding: 0;
+  background: var(--panel); border: 2px solid transparent; border-radius: 12px; overflow: hidden; text-align: left;
+}
+.skin img, .skin-noimg { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; background: var(--panel-2); }
+.skin span { font-size: 13px; padding: 0 8px 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.skin.selected { border-color: var(--gold-hi); box-shadow: 0 0 12px rgba(240, 198, 97, .5); }
+.skin.selected span { color: var(--gold-hi); font-weight: 700; }
+.skin-chroma-dot {
+  position: absolute; top: 6px; right: 6px; width: 14px; height: 14px; border-radius: 50%;
+  background: conic-gradient(#f43f5e, #f59e0b, #22c55e, #3b82f6, #a855f7, #f43f5e); border: 2px solid var(--bg);
+}
+.chromas { margin-top: 14px; }
+.chromas-list { display: flex; flex-wrap: wrap; gap: 10px; }
+.chroma {
+  width: 48px; height: 48px; padding: 0; border-radius: 50%; overflow: hidden;
+  border: 3px solid var(--line); background: var(--panel-2);
+}
+.chroma img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.chroma.selected { border-color: var(--gold-hi); }

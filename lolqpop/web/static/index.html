@@ -81,6 +81,7 @@
         <button class="tab active" type="button" data-tab="pick">Auswahl</button>
         <button class="tab" type="button" data-tab="teams">Teams</button>
         <button class="tab" type="button" data-tab="runes">Runen</button>
+        <button class="tab" type="button" data-tab="skins">Skins</button>
       </nav>
     </div>
 
@@ -117,6 +118,15 @@
 
     <div id="tab-runes" class="tab-panel hidden"></div>
 
+    <div id="tab-skins" class="tab-panel hidden">
+      <p id="skins-hint" class="grid-hint"></p>
+      <div id="skins-grid" class="skins-grid"></div>
+      <div id="chromas" class="chromas hidden">
+        <div class="section-title">Chromas</div>
+        <div id="chromas-list" class="chromas-list"></div>
+      </div>
+    </div>
+
     <div class="dock">
       <button id="spell1" class="spell-btn" type="button" aria-label="Zauber 1"></button>
       <button id="spell2" class="spell-btn" type="button" aria-label="Zauber 2"></button>
@@ -150,7 +160,6 @@
       <div id="rune-recs-list" class="rune-recs"></div>
     </div>
     <div class="runes-actions">
-      <button id="btn-rune-edit" class="btn btn-secondary" type="button">Aktive Seite bearbeiten</button>
       <button id="btn-rune-new" class="btn btn-secondary" type="button">Neue Seite zusammenstellen</button>
     </div>
     <div id="rune-editor" class="rune-editor hidden">

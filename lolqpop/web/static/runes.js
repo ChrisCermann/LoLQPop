@@ -49,6 +49,8 @@ window.runesUI = (() => {
     for (const el of panel.querySelectorAll(".runes-section, .runes-actions")) {
       el.classList.toggle("editing", !!ui.editor);
     }
+    // the lock-in dock would sit right under "Speichern": hide it while editing
+    document.body.classList.toggle("rune-editing", !!ui.editor);
   }
 
   // --- page list -------------------------------------------------------------
@@ -58,10 +60,13 @@ window.runesUI = (() => {
     const html = pages.length
       ? pages
           .map(
-            (p) => `<button type="button" class="rune-page${p.current ? " current" : ""}" data-page="${p.id}">
+            (p) => `<div class="rune-page-row">
+              <button type="button" class="rune-page${p.current ? " current" : ""}" data-page="${p.id}">
               <span class="rp-icons">${styleImg(p.primary)}${styleImg(p.sub, "small")}</span>
               <span class="rp-name">${escapeHtml(p.name)}</span>
-              ${p.current ? '<span class="rp-check">✓</span>' : ""}</button>`
+              ${p.current ? '<span class="rp-check">✓</span>' : ""}</button>
+              ${p.editable ? `<button type="button" class="rp-edit" data-edit-page="${p.id}" aria-label="Seite bearbeiten">✎</button>` : ""}
+              </div>`
           )
           .join("")
       : '<p class="muted small">Keine Runenseiten gefunden.</p>';
@@ -292,12 +297,22 @@ window.runesUI = (() => {
 
   function closeEditor() {
     ui.editor = null;
+    document.body.classList.remove("rune-editing");
     update();
+  }
+
+  function editPage(pageId) {
+    const page = (runesState().pages || []).find((p) => p.id === pageId);
+    if (!page) return;
+    if (!page.editable) return toast("Diese Seite kann nicht bearbeitet werden.");
+    openEditor(newEditor(`„${page.name}“ bearbeiten`, page.id, page.perks.length === 9 ? page : null));
   }
 
   // --- wiring ----------------------------------------------------------------------
 
   $("rune-pages").addEventListener("click", (ev) => {
+    const edit = ev.target.closest("[data-edit-page]");
+    if (edit) return editPage(Number(edit.dataset.editPage));
     const btn = ev.target.closest("[data-page]");
     if (btn) selectPage(Number(btn.dataset.page));
   });
@@ -314,12 +329,6 @@ window.runesUI = (() => {
     }
   });
 
-  $("btn-rune-edit").addEventListener("click", () => {
-    const current = (runesState().pages || []).find((p) => p.current);
-    if (!current) return toast("Keine aktive Runenseite.");
-    if (!current.editable) return toast("Diese Seite kann nicht bearbeitet werden.");
-    openEditor(newEditor(`„${current.name}“ bearbeiten`, current.id, current.perks.length === 9 ? current : null));
-  });
 
   $("btn-rune-new").addEventListener("click", () => openEditor(newEditor("Neue Seite (wird als „LoLQPop“ gespeichert)", null, null)));
   $("btn-rune-cancel").addEventListener("click", closeEditor);
@@ -336,5 +345,5 @@ window.runesUI = (() => {
   // start inside the champ select tab
   $("tab-runes").appendChild(panel);
 
-  return { mount, update };
+  return { mount, update, closeEditor };
 })();

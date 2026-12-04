@@ -78,6 +78,7 @@ const app = {
   nextId: 1,
   pending: new Map(),
   lastReadyActive: false,
+  lastChampActive: false,
   tab: "pick", // champ select tab: pick | teams | runes
   runesOpen: false, // rune view outside of champ select
 };
@@ -192,6 +193,7 @@ function render() {
     renderReady(f.ready_check);
     show("view-ready");
   } else if (f.champ_select && f.champ_select.active) {
+    if (!app.lastChampActive) startChampSelect();
     renderChamp(f.champ_select);
     show("view-champ");
     if (app.tab === "runes") window.runesUI && runesUI.mount($("tab-runes"));
@@ -206,6 +208,7 @@ function render() {
     show("view-idle");
   }
 
+  app.lastChampActive = !!(f.champ_select && f.champ_select.active);
   const readyActive = !!(f.ready_check && f.ready_check.active);
   if (readyActive && !app.lastReadyActive && navigator.vibrate) navigator.vibrate([300, 150, 300]);
   app.lastReadyActive = readyActive;
@@ -282,11 +285,19 @@ function renderOverview(cs) {
   );
 }
 
-function setTab(tab) {
+// Every new champ select starts on the pick tab, whatever was open last time
+function startChampSelect() {
+  app.runesOpen = false;
+  if (window.runesUI) runesUI.closeEditor();
+  if (app.tab !== "pick") setTab("pick", false);
+  window.scrollTo(0, 0);
+}
+
+function setTab(tab, rerender = true) {
   app.tab = tab;
   for (const btn of document.querySelectorAll(".tab")) btn.classList.toggle("active", btn.dataset.tab === tab);
-  for (const name of ["pick", "teams", "runes"]) $("tab-" + name).classList.toggle("hidden", name !== tab);
-  render();
+  for (const name of ["pick", "teams", "runes", "skins"]) $("tab-" + name).classList.toggle("hidden", name !== tab);
+  if (rerender) render();
 }
 
 function escapeHtml(text) {
@@ -369,6 +380,47 @@ function renderChamp(cs) {
 
   renderSpell($("spell1"), me.spell1_id);
   renderSpell($("spell2"), me.spell2_id);
+  renderSkins(cs);
+}
+
+// --- skins ------------------------------------------------------------------
+
+function renderSkins(cs) {
+  const skins = cs.skins || [];
+  const current = cs.me.skin_id;
+  $("skins-hint").classList.toggle("hidden", skins.length > 0);
+  $("skins-hint").textContent = cs.me.champion_id ? "Lade Skins …" : "Wähle zuerst einen Champion.";
+  setHtml(
+    $("skins-grid"),
+    skins
+      .map((sk) => {
+        const sel = sk.id === current || sk.chromas.some((c) => c.id === current);
+        const img = sk.tile ? `<img loading="lazy" src="${asset(sk.tile)}" alt="">` : `<div class="skin-noimg"></div>`;
+        return `<button type="button" class="skin${sel ? " selected" : ""}" data-skin="${sk.id}">${img}
+          <span>${escapeHtml(sk.name)}</span>${sk.chromas.length ? '<i class="skin-chroma-dot"></i>' : ""}</button>`;
+      })
+      .join("")
+  );
+  const parent = skins.find((sk) => sk.id === current || sk.chromas.some((c) => c.id === current));
+  const chromas = parent ? parent.chromas : [];
+  $("chromas").classList.toggle("hidden", !chromas.length);
+  setHtml(
+    $("chromas-list"),
+    chromas.length
+      ? [{ id: parent.id, name: "Standard", color: "", icon: "" }, ...chromas]
+          .map(
+            (c) => `<button type="button" class="chroma${c.id === current ? " selected" : ""}" data-skin="${c.id}"
+              style="${c.color ? `background:${escapeHtml(c.color)}` : ""}" title="${escapeHtml(c.name)}">
+              ${c.icon ? `<img src="${asset(c.icon)}" alt="">` : ""}</button>`
+          )
+          .join("")
+      : ""
+  );
+}
+
+async function chooseSkin(id) {
+  const result = await send("champ_select", "skin", { skin_id: id });
+  if (result.ok) navigator.vibrate && navigator.vibrate(20);
 }
 
 function renderSpell(btn, spellId) {
@@ -548,6 +600,10 @@ $("btn-lock").addEventListener("click", async () => {
   btn.disabled = true;
   const result = await send("champ_select", "lock", app.selected ? { champion_id: app.selected } : {});
   if (!result.ok) render();
+});
+$("tab-skins").addEventListener("click", (ev) => {
+  const btn = ev.target.closest("[data-skin]");
+  if (btn) chooseSkin(Number(btn.dataset.skin));
 });
 $("search").addEventListener("input", applySearch);
 $("btn-only-available").addEventListener("click", (ev) => {
