@@ -43,8 +43,7 @@ def main() -> None:
 def write_checksum(exe: Path) -> None:
     """LoLQPop.exe.sha256 next to the exe; the updater checks downloads against it."""
     digest = hashlib.sha256(exe.read_bytes()).hexdigest()
-    exe.with_name(exe.name + ".sha256").write_text(f"{digest}  {exe.name}
-", encoding="ascii")
+    exe.with_name(exe.name + ".sha256").write_text(f"{digest}  {exe.name}\n", encoding="ascii")
     print(f"SHA256 {digest}")
 
 

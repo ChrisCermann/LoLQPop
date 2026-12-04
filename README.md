@@ -189,7 +189,7 @@ Die Tests laufen mit nachgebauten API-Antworten, ohne laufenden Client.
 .\.venv\Scripts\python.exe tools\build_exe.py
 ```
 
-Das Ergebnis liegt in `dist\LoLQPop.exe`. GitHub Actions testet und baut bei jedem Push automatisch. Ein Release mit `.exe` entsteht, sobald ein Tag `v*` gepusht wird. Vorher die Version in `lolqpop/__init__.py` anpassen, dann:
+Das Ergebnis liegt in `dist\LoLQPop.exe`, daneben die Prüfsumme `LoLQPop.exe.sha256` für die Update-Funktion. GitHub Actions testet und baut bei jedem Push automatisch. Ein Release mit `.exe` entsteht, sobald ein Tag `v*` gepusht wird. Vorher die Version in `lolqpop/__init__.py` anpassen, dann:
 
 ```powershell
 git tag v1.0.1
