@@ -341,3 +341,21 @@ body.rune-editing .view.champ { padding-bottom: calc(24px + var(--safe-bottom));
 .aram-name { font-size: 20px; font-weight: 800; color: var(--gold-hi); }
 .btn-reroll { width: auto; flex: none; padding: 12px 14px; font-size: 15px; background: var(--panel); border: 1px solid var(--gold); color: var(--gold-hi); }
 .aram-bench { display: grid; grid-template-columns: repeat(auto-fill, minmax(68px, 1fr)); gap: 8px; }
+
+/* --- lobby --- */
+#view-lobby { display: flex; flex-direction: column; gap: 10px; padding-bottom: calc(24px + var(--safe-bottom)); }
+#view-lobby.hidden { display: none; }
+.lobby-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.lobby-head h2 { margin: 0; font-size: 20px; }
+.lobby-members { display: flex; flex-direction: column; gap: 6px; }
+.lobby-member { display: flex; align-items: center; gap: 12px; padding: 8px 10px; background: var(--panel); border-radius: 12px; min-height: 60px; }
+.lobby-member.me { background: var(--panel-2); }
+.lobby-member.empty { color: var(--muted); justify-content: center; border: 1px dashed var(--line); background: none; }
+.lobby-member img, .lm-noicon { width: 44px; height: 44px; border-radius: 50%; flex: none; background: var(--panel-2); }
+.lm-text { min-width: 0; }
+.lm-name { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lobby-member.me .lm-name { color: var(--gold-hi); }
+.lobby-invite { padding: 6px 10px; color: var(--muted); }
+.lobby-status { min-height: 1.3em; margin: 4px 0 0; text-align: center; }
+.lobby-btn { margin-top: 4px; }
+#btn-search-start { min-height: 72px; font-size: 24px; }

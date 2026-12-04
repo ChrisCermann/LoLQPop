@@ -33,6 +33,8 @@ const IDLE_TEXT = {
 
 const POSITIONS = { top: "Top", jungle: "Jungle", middle: "Mid", bottom: "ADC", utility: "Support" };
 
+const LOBBY_POSITIONS = { ...POSITIONS, fill: "Fill" };
+
 const CS_PHASES = { PLANNING: "Planung", BAN_PICK: "Bann & Pick", FINALIZATION: "Finale Phase", GAME_STARTING: "Spiel startet" };
 
 // --- helpers -----------------------------------------------------------
@@ -200,6 +202,9 @@ function render() {
   } else if (app.runesOpen) {
     show("view-runes");
     window.runesUI && runesUI.mount($("runes-home"));
+  } else if (f.lobby && f.lobby.active && (flow.phase === "Lobby" || flow.phase === "Matchmaking")) {
+    renderLobby(f.lobby, flow);
+    show("view-lobby");
   } else {
     const [icon, title, text] = IDLE_TEXT[flow.phase] || ["🎮", GAMEFLOW_LABELS[flow.phase] || "Verbunden", ""];
     $("idle-icon").textContent = icon;
@@ -243,6 +248,43 @@ function slotHtml(p) {
   const name = p.is_me ? "Du" : champ ? champ.name : p.name || "";
   return `<div class="slot${p.acting ? " acting" : ""}${p.is_me ? " me" : ""}">${img}
     <div class="meta"><span class="pos">${pos}</span><span class="nm">${escapeHtml(name)}</span></div></div>`;
+}
+
+// --- lobby ---------------------------------------------------------------------
+
+function renderLobby(lobby, flow) {
+  const searching = flow.phase === "Matchmaking";
+  $("lobby-title").textContent = flow.queue_name || (lobby.is_custom ? "Benutzerdefiniert" : "Lobby");
+  $("lobby-count").textContent = lobby.size ? `${lobby.members.length}/${lobby.size}` : "";
+  const members = lobby.members.map((m) => {
+    const icon = m.icon ? `<img src="${asset(m.icon)}" alt="">` : `<div class="lm-noicon"></div>`;
+    const pos = lobby.show_positions ? m.positions.map((p) => LOBBY_POSITIONS[p] || p).join(" / ") : "";
+    return `<div class="lobby-member${m.me ? " me" : ""}">${icon}
+      <div class="lm-text"><div class="lm-name">${m.leader ? "👑 " : ""}${escapeHtml(m.me ? `${m.name || "Du"} (Du)` : m.name || "Mitspieler")}</div>
+      <div class="muted small">${escapeHtml(pos)}</div></div></div>`;
+  });
+  for (let i = lobby.members.length; i < lobby.size; i++) members.push('<div class="lobby-member empty">Freier Platz</div>');
+  setHtml($("lobby-members"), members.join(""));
+  setHtml(
+    $("lobby-invites"),
+    lobby.invitations.length
+      ? `<div class="section-title">Eingeladen</div>` +
+          lobby.invitations.map((i) => `<div class="lobby-invite">✉ ${escapeHtml(i.name || "Einladung ausstehend")}</div>`).join("")
+      : ""
+  );
+  const search = flow.search;
+  $("lobby-status").textContent = searching
+    ? search && search.estimated
+      ? `Suche läuft … geschätzt ${fmtTime(search.estimated)}`
+      : "Suche läuft …"
+    : lobby.is_leader
+      ? lobby.can_start
+        ? ""
+        : "Suche noch nicht möglich – sind alle Positionen gewählt?"
+      : "Nur der Lobby-Leiter kann die Suche starten.";
+  $("btn-search-start").classList.toggle("hidden", searching || !lobby.is_leader);
+  $("btn-search-start").disabled = !lobby.can_start;
+  $("btn-search-cancel").classList.toggle("hidden", !searching);
 }
 
 // --- team overview tab ------------------------------------------------------
@@ -630,6 +672,16 @@ $("btn-runes-back").addEventListener("click", () => {
   render();
 });
 $("btn-decline").addEventListener("click", () => send("ready_check", "decline"));
+$("btn-search-start").addEventListener("click", async (ev) => {
+  ev.currentTarget.disabled = true;
+  await send("lobby", "start_search");
+  render();
+});
+$("btn-search-cancel").addEventListener("click", () => send("lobby", "cancel_search"));
+$("btn-lobby-runes").addEventListener("click", () => {
+  app.runesOpen = true;
+  render();
+});
 $("btn-lock").addEventListener("click", async () => {
   const btn = $("btn-lock");
   btn.disabled = true;

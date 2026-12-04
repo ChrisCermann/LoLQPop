@@ -28,6 +28,10 @@ auto_accept_delay = 2.0
 # Champions shown at the top of the grid (name or alias, case-insensitive).
 favorites = ["Ahri", "Jinx", "Lux"]
 
+[lobby]
+# Push notification when someone joins your lobby.
+notify_join = true
+
 [lcu]
 # Path to the League client's lockfile. If it is not found there,
 # the credentials are read from the running LeagueClientUx.exe.

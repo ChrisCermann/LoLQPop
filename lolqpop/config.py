@@ -51,6 +51,11 @@ class ChampSelectConfig:
 
 
 @dataclass
+class LobbyConfig:
+    notify_join: bool = True
+
+
+@dataclass
 class LcuConfig:
     lockfile: str = DEFAULT_LOCKFILE
 
@@ -61,6 +66,7 @@ class Config:
     ntfy: NtfyConfig = field(default_factory=NtfyConfig)
     ready_check: ReadyCheckConfig = field(default_factory=ReadyCheckConfig)
     champ_select: ChampSelectConfig = field(default_factory=ChampSelectConfig)
+    lobby: LobbyConfig = field(default_factory=LobbyConfig)
     lcu: LcuConfig = field(default_factory=LcuConfig)
 
 
@@ -69,6 +75,7 @@ _SECTIONS = {
     "ntfy": NtfyConfig,
     "ready_check": ReadyCheckConfig,
     "champ_select": ChampSelectConfig,
+    "lobby": LobbyConfig,
     "lcu": LcuConfig,
 }
 

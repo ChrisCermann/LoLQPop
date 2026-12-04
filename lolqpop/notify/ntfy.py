@@ -16,6 +16,8 @@ log = logging.getLogger(__name__)
 class Notifier(Protocol):
     async def ready_check(self, auto_accept: bool) -> None: ...
 
+    async def lobby_join(self, name: str, members: int, size: int) -> None: ...
+
 
 class NtfyNotifier:
     def __init__(self, config: NtfyConfig, click_url: str) -> None:
@@ -62,3 +64,7 @@ class NtfyNotifier:
                 priority=5,
                 tags=["rotating_light", "video_game"],
             )
+
+    async def lobby_join(self, name: str, members: int, size: int) -> None:
+        count = f" ({members}/{size})" if size else ""
+        await self.send("Lobby", f"{name} ist deiner Lobby beigetreten{count}.", priority=3, tags=["wave"])
