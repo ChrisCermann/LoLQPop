@@ -225,6 +225,11 @@ function render() {
   if (readyActive && !app.lastReadyActive && navigator.vibrate) navigator.vibrate([300, 150, 300]);
   app.lastReadyActive = readyActive;
 
+  const autoAccept = !!(f.ready_check && f.ready_check.auto_accept);
+  for (const box of document.querySelectorAll(".auto-accept-toggle")) {
+    if (!box.dataset.busy) box.checked = autoAccept;
+  }
+
   if (window.runesUI) runesUI.update();
   tick();
 }
@@ -727,6 +732,15 @@ $("btn-dodge").addEventListener("click", async () => {
   btn.disabled = false;
   if (result.ok) toast("Champion-Auswahl verlassen.", "info");
 });
+for (const box of document.querySelectorAll(".auto-accept-toggle")) {
+  box.addEventListener("change", async () => {
+    box.dataset.busy = "1";
+    const result = await send("ready_check", "set_auto_accept", { enabled: box.checked });
+    delete box.dataset.busy;
+    if (result.ok) toast(box.checked ? "Auto-Accept ist an." : "Auto-Accept ist aus.", "info");
+    render();
+  });
+}
 $("btn-search-cancel").addEventListener("click", () => send("lobby", "cancel_search"));
 $("btn-lobby-runes").addEventListener("click", () => {
   app.runesOpen = true;

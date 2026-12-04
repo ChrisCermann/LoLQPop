@@ -147,11 +147,15 @@ class DemoLcu:
                 raise LcuError("Not attached to a matchmaking queue.", 404)
             return self.ready_check
         if path == "/lol-matchmaking/v1/ready-check/accept":
+            if self.ready_check is None:
+                raise LcuError("Not attached to a matchmaking queue.", 404)
             self.ready_check["playerResponse"] = "Accepted"
             await self.emit("/lol-matchmaking/v1/ready-check", self.ready_check)
             asyncio.get_running_loop().call_later(1.5, lambda: asyncio.ensure_future(self.start_champ_select()))
             return None
         if path == "/lol-matchmaking/v1/ready-check/decline":
+            if self.ready_check is None:
+                raise LcuError("Not attached to a matchmaking queue.", 404)
             self.ready_check["playerResponse"] = "Declined"
             await self.emit("/lol-matchmaking/v1/ready-check", self.ready_check)
             return None
@@ -480,6 +484,7 @@ async def main() -> None:
     # own port, so the demo never collides with a running LoLQPop
     config.server.port = DEMO_PORT
     config.ntfy.enabled = False
+    config.path = None  # settings changed in the demo are not written to config.toml
 
     assets = RealClientAssets()
     try:

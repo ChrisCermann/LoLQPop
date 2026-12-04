@@ -8,7 +8,8 @@ import time
 from typing import Any
 
 from ..lcu import LcuError, LcuEvent
-from .base import Feature
+from ..config import save_setting
+from .base import ActionError, Feature
 
 log = logging.getLogger(__name__)
 
@@ -85,7 +86,7 @@ class ReadyCheckFeature(Feature):
 
     def state(self) -> dict[str, Any]:
         if not self._data:
-            return {"active": False}
+            return {"active": False, "auto_accept": self.ctx.config.ready_check.auto_accept}
         return {
             "active": self._active,
             "state": self._data.get("state"),
@@ -94,6 +95,29 @@ class ReadyCheckFeature(Feature):
             "duration": READY_CHECK_DURATION,
             "auto_accept": self.ctx.config.ready_check.auto_accept,
         }
+
+    async def action_set_auto_accept(self, payload: dict[str, Any]) -> None:
+        """Switch auto accept on/off (phone or tray) and keep it in config.toml."""
+        enabled = payload.get("enabled")
+        if not isinstance(enabled, bool):
+            raise ActionError("Ungültiger Wert für Auto-Accept.")
+        cfg = self.ctx.config.ready_check
+        cfg.auto_accept = enabled
+        log.info("Auto accept switched %s", "on" if enabled else "off")
+        path = self.ctx.config.path
+        if path is not None:
+            try:
+                await asyncio.to_thread(save_setting, path, "ready_check", "auto_accept", enabled)
+            except OSError as exc:
+                log.warning("Could not save auto accept: %s", exc)
+                raise ActionError("Auto-Accept ist geändert, konnte aber nicht gespeichert werden.") from exc
+        if not enabled and self._auto_task is not None:
+            self._auto_task.cancel()
+            self._auto_task = None
+        elif enabled and self._active and self._auto_task is None:
+            # switched on during a ready check: accept this one too
+            self._auto_task = self.spawn(self._auto_accept(cfg.auto_accept_delay))
+        self.ctx.changed()
 
     async def action_accept(self, payload: dict[str, Any]) -> None:
         await self.ctx.lcu.request("POST", ACCEPT_URI)

@@ -31,7 +31,7 @@ async def test_ready_check_ends_on_delete_and_next_one_notifies_again():
 
     await feature.on_event(event(READY_CHECK_URI, ready_check()))
     await feature.on_event(event(READY_CHECK_URI, None, "Delete"))
-    assert feature.state() == {"active": False}
+    assert feature.state() == {"active": False, "auto_accept": False}
     await feature.on_event(event(READY_CHECK_URI, ready_check()))
     await asyncio.sleep(0)
     assert notifier.ready_checks == [False, False]
@@ -96,6 +96,50 @@ async def test_on_connect_without_ready_check():
     await controller.on_status(controller.lcu.status)  # CONNECTED, all GETs answer 404
     snapshot = controller.snapshot()
     assert snapshot["connection"]["status"] == "connected"
-    assert snapshot["features"]["ready_check"] == {"active": False}
+    assert snapshot["features"]["ready_check"] == {"active": False, "auto_accept": False}
     assert snapshot["features"]["gameflow"]["phase"] == "None"
     assert notifier.ready_checks == []
+
+
+async def test_switch_auto_accept_and_save(tmp_path):
+    path = tmp_path / "config.toml"
+    path.write_text("[ready_check]\n# comment stays\nauto_accept = false\nauto_accept_delay = 0.0\n\n[lcu]\nlockfile = 'x'\n", encoding="utf-8")
+    config = Config()
+    config.path = path
+    config.ready_check.auto_accept_delay = 0.0
+    controller, lcu, _ = make_controller(config)
+    feature = controller.features["ready_check"]
+
+    assert (await controller.run_action("ready_check", "set_auto_accept", {"enabled": True}))["ok"] is True
+    assert config.ready_check.auto_accept is True and feature.state()["auto_accept"] is True
+    text = path.read_text(encoding="utf-8")
+    assert "auto_accept = true" in text and "# comment stays" in text and "[lcu]" in text
+
+    # the next ready check is accepted automatically
+    await feature.on_event(event(READY_CHECK_URI, ready_check()))
+    await asyncio.sleep(0.01)
+    assert lcu.calls_to("POST", ACCEPT_URI) == [None]
+
+
+async def test_switch_on_during_ready_check_accepts_it():
+    controller, lcu, _ = make_controller()  # Config without path: only in memory
+    feature = controller.features["ready_check"]
+    controller.config.ready_check.auto_accept_delay = 0.0
+    await feature.on_event(event(READY_CHECK_URI, ready_check()))
+    assert (await controller.run_action("ready_check", "set_auto_accept", {"enabled": True}))["ok"] is True
+    await asyncio.sleep(0.01)
+    assert lcu.calls_to("POST", ACCEPT_URI) == [None]
+
+
+async def test_switch_off_cancels_pending_auto_accept():
+    controller, lcu, _ = make_controller(auto_config(delay=0.05))
+    feature = controller.features["ready_check"]
+    await feature.on_event(event(READY_CHECK_URI, ready_check()))
+    assert (await controller.run_action("ready_check", "set_auto_accept", {"enabled": False}))["ok"] is True
+    await asyncio.sleep(0.1)
+    assert lcu.calls_to("POST", ACCEPT_URI) == []
+
+
+async def test_switch_auto_accept_invalid_value():
+    controller, lcu, _ = make_controller()
+    assert (await controller.run_action("ready_check", "set_auto_accept", {"enabled": "yes"}))["ok"] is False

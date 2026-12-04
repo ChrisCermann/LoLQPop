@@ -381,3 +381,20 @@ body.rune-editing .view.champ { padding-bottom: calc(24px + var(--safe-bottom));
 .offer.selected { border-color: var(--gold-hi); box-shadow: 0 0 16px rgba(240, 198, 97, .55); }
 .offer.selected span { color: var(--gold-hi); }
 .offers-hint { text-align: center; margin: 10px 0 0; }
+
+/* --- auto accept switch --- */
+.toggle-row {
+  display: flex; align-items: center; gap: 12px; width: 100%; max-width: 520px; margin-top: 14px;
+  padding: 12px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
+  text-align: left; cursor: pointer;
+}
+.toggle-text { flex: 1; display: flex; flex-direction: column; }
+.toggle-row input { position: absolute; opacity: 0; width: 0; height: 0; }
+.switch { position: relative; width: 52px; height: 30px; flex: none; border-radius: 15px; background: var(--line); transition: background .15s; }
+.switch::after {
+  content: ""; position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%;
+  background: #fff; transition: transform .15s;
+}
+.toggle-row input:checked + .switch { background: var(--green); }
+.toggle-row input:checked + .switch::after { transform: translateX(22px); }
+.toggle-row input:focus-visible + .switch { outline: 2px solid var(--gold-hi); outline-offset: 2px; }

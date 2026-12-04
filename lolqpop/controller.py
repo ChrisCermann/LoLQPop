@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Callable
 from typing import Any
@@ -32,6 +33,7 @@ class Controller:
         self.game_data = GameData()
         self.features: dict[str, Feature] = {}
         self._change_listeners: list[Callable[[], None]] = []
+        self._loop: asyncio.AbstractEventLoop | None = None
         self.context = FeatureContext(
             lcu=lcu,
             config=config,
@@ -71,7 +73,15 @@ class Controller:
                     log.exception("on_disconnect failed for %s", feature.name)
         self.notify_changed()
 
+    def run_action_threadsafe(self, feature: str, action: str, payload: dict[str, Any]) -> dict[str, Any]:
+        """Run an action from another thread (tray menu) on the server's event loop."""
+        if self._loop is None:
+            return {"ok": False, "error": "Server läuft noch nicht."}
+        future = asyncio.run_coroutine_threadsafe(self.run_action(feature, action, payload), self._loop)
+        return future.result(timeout=10)
+
     async def run(self) -> None:
+        self._loop = asyncio.get_running_loop()
         if isinstance(self.lcu, LcuConnection):
             self.lcu.add_status_listener(self.on_status)
             await self.lcu.run()

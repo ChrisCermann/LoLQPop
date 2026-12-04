@@ -54,3 +54,20 @@ def test_ntfy_payload_has_link_without_token():
 async def test_ntfy_disabled_sends_nothing():
     notifier = NtfyNotifier(NtfyConfig(enabled=False, topic="t1"), "http://x")
     assert await notifier.send("a", "b") is False
+
+
+def test_save_setting_adds_missing_key_and_section(tmp_path):
+    import tomllib
+
+    from lolqpop.config import save_setting
+
+    path = tmp_path / "config.toml"
+    path.write_text("[ready_check]\nauto_accept_delay = 2.0\n\n[lcu]\nlockfile = 'x'", encoding="utf-8")
+    save_setting(path, "ready_check", "auto_accept", True)
+    save_setting(path, "lobby", "notify_join", False)
+    data = tomllib.loads(path.read_text(encoding="utf-8"))
+    assert data["ready_check"] == {"auto_accept_delay": 2.0, "auto_accept": True}
+    assert data["lobby"] == {"notify_join": False}
+    assert data["lcu"] == {"lockfile": "x"}
+    save_setting(path, "ready_check", "auto_accept", False)
+    assert tomllib.loads(path.read_text(encoding="utf-8"))["ready_check"]["auto_accept"] is False

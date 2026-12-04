@@ -117,6 +117,11 @@ class TrayApp:
             pystray.Menu.SEPARATOR,
             item("Handy verbinden (QR-Code anzeigen)", self.show_qr, default=True),
             item(
+                "Auto-Accept (Matches automatisch annehmen)",
+                self.toggle_auto_accept,
+                checked=lambda _: self.controller.config.ready_check.auto_accept,
+            ),
+            item(
                 "Mit Windows starten",
                 self.toggle_autostart,
                 checked=lambda _: self.autostart.is_enabled(),
@@ -151,6 +156,13 @@ class TrayApp:
 
     def show_qr(self, *_args) -> None:
         webbrowser.open(self.pair_url)
+
+    def toggle_auto_accept(self, *_args) -> None:
+        enabled = not self.controller.config.ready_check.auto_accept
+        result = self.controller.run_action_threadsafe("ready_check", "set_auto_accept", {"enabled": enabled})
+        if not result.get("ok"):
+            message_box(result.get("error") or "Auto-Accept konnte nicht geändert werden.", error=True)
+        self.icon.update_menu()
 
     def toggle_autostart(self, *_args) -> None:
         try:

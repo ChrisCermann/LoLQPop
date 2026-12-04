@@ -124,6 +124,7 @@ Die Datei liegt neben der `LoLQPop.exe` bzw. im Projektordner. Nach Änderungen 
 ## Bedienung
 
 - **Lobby:** Modus, alle Mitglieder mit Icon, Riot-ID und gewünschten Positionen (👑 = Leiter), freie Plätze und offene Einladungen. Als Leiter startest du mit **„Suche starten“** die Warteschlange; während der Suche gibt es **„Suche abbrechen“**.
+- **Auto-Accept:** Schalter auf dem Startbildschirm und in der Lobby der App, außerdem im Tray-Menü. Ist er an, nimmt LoLQPop Matches nach `auto_accept_delay` Sekunden selbst an. Die Einstellung wird in der `config.toml` gespeichert. Wird er während eines Ready-Checks eingeschaltet, wird dieser auch gleich angenommen.
 - **Ready-Check:** großer grüner Button „Annehmen“, darunter „Ablehnen“. Der Ring zeigt die verbleibende Zeit.
 - **Champion-Auswahl:**
   - Oben stehen Phase, wer gerade dran ist, und der Timer; darunter beide Teams (dein Slot ist hervorgehoben, wer gerade wählt, hat einen goldenen Rahmen) und die Banns.

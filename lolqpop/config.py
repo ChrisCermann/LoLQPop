@@ -74,6 +74,8 @@ class Config:
     lobby: LobbyConfig = field(default_factory=LobbyConfig)
     update: UpdateConfig = field(default_factory=UpdateConfig)
     lcu: LcuConfig = field(default_factory=LcuConfig)
+    # file the config was loaded from; settings changed in the app are written back there
+    path: Path | None = None
 
 
 _SECTIONS = {
@@ -139,6 +141,38 @@ def _fill_secrets(text: str) -> str:
     return text
 
 
+def save_setting(path: Path, section: str, key: str, value: bool) -> None:
+    """Write one true/false setting into config.toml, keeping comments and everything else."""
+    literal = "true" if value else "false"
+    lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+    in_section = False
+    section_end = None
+    for i, line in enumerate(lines):
+        stripped = line.strip()
+        if stripped.startswith("[") and stripped.endswith("]"):
+            if in_section:
+                section_end = i
+                break
+            in_section = stripped == f"[{section}]"
+            continue
+        if in_section and re.match(rf"\s*{re.escape(key)}\s*=", line):
+            ending = "\r\n" if line.endswith("\r\n") else "\n"
+            lines[i] = f"{key} = {literal}{ending}"
+            path.write_text("".join(lines), encoding="utf-8")
+            return
+    if lines and not lines[-1].endswith("\n"):
+        lines[-1] += "\n"
+    if in_section:
+        # section exists without the key: add it after the last line of the section
+        insert_at = section_end if section_end is not None else len(lines)
+        while insert_at > 0 and not lines[insert_at - 1].strip():
+            insert_at -= 1
+        lines.insert(insert_at, f"{key} = {literal}\n")
+    else:
+        lines.append(f"\n[{section}]\n{key} = {literal}\n")
+    path.write_text("".join(lines), encoding="utf-8")
+
+
 def ensure_config_file(path: Path = CONFIG_PATH, example: Path = EXAMPLE_CONFIG_PATH) -> bool:
     """Create config.toml from the example on first start. Returns True if created."""
     if path.exists():
@@ -165,6 +199,7 @@ def load_config(path: Path = CONFIG_PATH) -> Config:
         raise ConfigError(f"config.toml ist fehlerhaft: {exc}") from None
 
     config = parse_config(data)
+    config.path = path
     if not config.server.token:
         raise ConfigError('[server] token ist leer. Setze token = "" (doppelte Anführungszeichen), dann wird einer erzeugt.')
     return config
