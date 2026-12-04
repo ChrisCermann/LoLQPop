@@ -13,6 +13,8 @@ from urllib.parse import urlsplit
 import qrcode
 import qrcode.image.svg
 
+from .. import __version__
+
 LOCAL_CLIENTS = {"127.0.0.1", "::1"}
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
 
@@ -94,7 +96,7 @@ button.off {{ background: #273246; color: #e8ecf3; }}
 .msg {{ background: #10261a; border: 1px solid #22c55e; padding: 10px 14px; border-radius: 10px; }}
 ol {{ padding-left: 20px; margin: 0; }}
 </style></head><body><main>
-<h1>LoLQPop</h1>
+<h1>LoLQPop <small style="font-size:14px;opacity:.6">v{__version__}</small></h1>
 <p class="muted">Diese Seite ist nur hier am PC erreichbar.</p>
 {message_html}
 <section class="qr">

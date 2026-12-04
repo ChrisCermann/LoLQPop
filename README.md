@@ -7,7 +7,7 @@ LoLQPop läuft auf deinem Windows-PC neben dem League-Client und stellt eine Web
 - **die Champion-Auswahl bedienen**: Teams, Banns, Timer und wer dran ist; Champion suchen, hovern, Lock-in (für Pick und Bann), Beschwörerzauber, Runen und Skins wählen; in ARAM von der Bank tauschen und neu würfeln,
 - optional **automatisch annehmen**, ganz ohne Handy.
 
-Alles aktualisiert sich live, Neuladen ist nicht nötig. Die App lässt sich wie eine normale App auf den Homescreen legen (PWA).
+Alles aktualisiert sich live, Neuladen ist nicht nötig. Die Versionsnummer steht oben rechts in der App, im Tray-Menü und auf der Seite „Handy verbinden“. Die App lässt sich wie eine normale App auf den Homescreen legen (PWA).
 
 > Die App nutzt die lokale Schnittstelle des League-Clients (LCU-API). Riot unterstützt sie nicht offiziell, duldet Tools wie Auto-Accept aber seit Jahren. Mit einem Patch können sich Endpunkte ändern.
 
@@ -127,13 +127,13 @@ Die Datei liegt neben der `LoLQPop.exe` bzw. im Projektordner. Nach Änderungen 
 - **Ready-Check:** großer grüner Button „Annehmen“, darunter „Ablehnen“. Der Ring zeigt die verbleibende Zeit.
 - **Champion-Auswahl:**
   - Oben stehen Phase, wer gerade dran ist, und der Timer; darunter beide Teams (dein Slot ist hervorgehoben, wer gerade wählt, hat einen goldenen Rahmen) und die Banns.
-  - **Antippen = hovern**, also auswählen, ohne festzulegen. Bevor du dran bist, setzt das deine Pick-Absicht.
+  - **Antippen = hovern**, also auswählen, ohne festzulegen. Bevor du dran bist (auch in der Planungsphase direkt nach dem Laden), setzt das deine Pick-Absicht. Bannen geht erst, wenn die Bann-Phase beginnt.
   - **„Lock-in“** bzw. **„Bannen“** unten rechts legt fest.
   - **✕ unten links** verlässt die Champion-Auswahl (nach Rückfrage). In Warteschlangen ist das ein Dodge mit Queue-Sperre und in Ranked LP-Verlust.
   - Die zwei Symbole unten links sind deine **Beschwörerzauber**. Antippen und Zauber wählen; wählst du den Zauber aus dem anderen Slot, werden beide getauscht.
   - **„✓ verfügbar“** blendet nicht wählbare Champions aus (bereits gewählt, gebannt oder nicht im Besitz).
   - Oben gibt es vier Reiter: **Auswahl**, **Teams**, **Runen** und **Skins**. Jede neue Champion-Auswahl startet auf „Auswahl“.
-  - **ARAM** (auch ARAM: Mayhem): Bei ARAM: Mayhem wählst du zuerst einen der **vorgeschlagenen Champions** (antippen, dann „Lock-in“). Danach zeigt die App deinen Champion, **„Neu würfeln“** mit den verbleibenden Würfen und die **Bank** – antippen tauscht. Damit neue Modi geprüft werden können, speichert LoLQPop pro ARAM-Spiel den Anfang und den Stand nach der Zuweisung in `champselect-aram.json` neben der `config.toml` (bleibt auf deinem PC, ohne Chat-Zugangsdaten).
+  - **ARAM** (auch ARAM: Mayhem): Bei ARAM: Mayhem wählst du zuerst einen der **vorgeschlagenen Champions**: Sie erscheinen als große Karten (antippen, dann „Lock-in“). Danach zeigt die App deinen Champion, **„Neu würfeln“** mit den verbleibenden Würfen und die **Bank** – antippen tauscht. Damit neue Modi geprüft werden können, speichert LoLQPop pro ARAM-Spiel den Anfang und den Stand nach der Zuweisung in `champselect-aram.json` neben der `config.toml` (bleibt auf deinem PC, ohne Chat-Zugangsdaten).
 - **Teams:** beide Teams groß mit Champion, Position, Spielername und Beschwörerzaubern deines Teams, dazu Status („Gelockt“, „Wählt gerade …“) und alle Banns. Gegnerische Champions erscheinen erst nach deren Lock-in; ihre Hovers zeigt League auch im Client nicht.
 - **Skins:** sobald ein Champion gewählt (oder als Absicht gesetzt) ist, erscheinen deine freigeschalteten Skins. Antippen wählt den Skin; hat er Chromas (bunter Punkt), stehen sie oben zur Auswahl.
 - **Runen** (in der Champion-Auswahl oder über „Runen bearbeiten“ auf dem Startbildschirm der App):

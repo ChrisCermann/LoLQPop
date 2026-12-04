@@ -12,6 +12,7 @@ from pathlib import Path
 import pystray
 from PIL import Image, ImageDraw
 
+from . import __version__
 from .autostart import Autostart, launch_args, launch_env
 from .config import BUNDLE_DIR, CONFIG_PATH
 from .controller import Controller
@@ -111,7 +112,8 @@ class TrayApp:
     def _menu(self) -> pystray.Menu:
         item = pystray.MenuItem
         return pystray.Menu(
-            item(lambda _: self._status[1].replace("LoLQPop – ", "Status: "), None, enabled=False),
+            item(f"LoLQPop {__version__}", None, enabled=False),
+            item(lambda _: "Status: " + self._status[1].split(" – ", 1)[-1], None, enabled=False),
             pystray.Menu.SEPARATOR,
             item("Handy verbinden (QR-Code anzeigen)", self.show_qr, default=True),
             item(

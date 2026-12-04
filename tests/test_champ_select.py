@@ -321,3 +321,43 @@ async def test_leave_custom_game_champ_select():
     controller, lcu, _ = await started(dict(SESSION_BAN_PHASE, isCustomGame=True))
     assert (await controller.run_action("champ_select", "dodge", {"confirm": True}))["ok"] is True
     assert lcu.calls_to("POST", CUSTOM_CANCEL_URI) == [None]
+
+
+def planning_session():
+    """Draft right after loading in (from a real dump): the ban is already marked in progress."""
+    s = copy.deepcopy(SESSION_BAN_PHASE)
+    s["timer"]["phase"] = "PLANNING"
+    s["myTeam"][1]["championPickIntent"] = 0
+    s["actions"][0].append({"id": 100, "actorCellId": -1, "championId": 0, "completed": False,
+                            "isAllyAction": False, "isInProgress": False, "type": "ten_bans_reveal"})
+    return s
+
+
+def test_view_planning_allows_pick_intent_not_ban():
+    view = build_view(planning_session())
+    assert view["me"]["action"] is None
+    assert view["me"]["can_set_intent"] is True
+    assert view["turn"] == {"type": None, "mine": False, "ally": False}
+
+
+async def test_planning_hover_sets_pick_intent():
+    controller, lcu, _ = await started(planning_session())
+    assert (await controller.run_action("champ_select", "hover", {"champion_id": AHRI}))["ok"] is True
+    assert lcu.calls_to("PATCH", action_uri(12)) == [{"championId": AHRI}]  # pick action, not the ban
+    assert lcu.calls_to("PATCH", action_uri(2)) == []
+    result = await controller.run_action("champ_select", "lock", {"champion_id": AHRI})
+    assert result["ok"] is False
+
+
+async def test_ban_check_refreshes_stale_list():
+    controller, lcu, feature = await started(SESSION_BAN_PHASE, bannable=(AHRI,))
+    lcu.on("GET", BANNABLE_URI, [AHRI, LUX])  # the client allows more now
+    assert (await controller.run_action("champ_select", "hover", {"champion_id": LUX}))["ok"] is True
+
+
+async def test_ban_of_teammate_intent_explained():
+    session = copy.deepcopy(SESSION_BAN_PHASE)
+    session["myTeam"][0]["championPickIntent"] = LUX
+    controller, lcu, _ = await started(session, bannable=(AHRI,))
+    result = await controller.run_action("champ_select", "hover", {"champion_id": LUX})
+    assert result == {"ok": False, "error": "Ein Mitspieler will diesen Champion spielen, bannen geht nicht."}

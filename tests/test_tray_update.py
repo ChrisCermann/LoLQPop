@@ -34,6 +34,12 @@ class FakeUpdater:
 def app(monkeypatch):
     boxes, notes = [], []
     monkeypatch.setattr(tray_module, "message_box", lambda text, error=False: boxes.append(text))
+
+    class FakeIcon:  # a real pystray icon registers a window class per test (flaky on Windows)
+        def __init__(self, *args, **kwargs):
+            pass
+
+    monkeypatch.setattr(tray_module.pystray, "Icon", FakeIcon)
     controller, lcu, _ = make_controller()
 
     def build(updater, phase="Lobby"):

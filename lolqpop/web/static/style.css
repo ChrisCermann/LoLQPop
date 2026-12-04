@@ -365,3 +365,19 @@ body.rune-editing .view.champ { padding-bottom: calc(24px + var(--safe-bottom));
   width: 36px; height: 44px; flex: none; padding: 0; border-radius: 10px;
   background: transparent; color: var(--red); border: 1px solid rgba(239, 68, 68, .6); font-size: 20px; font-weight: 700;
 }
+
+/* --- version in the top bar --- */
+.app-version { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; flex: none; }
+
+/* --- ARAM: Mayhem offers --- */
+.offers { padding: 10px 10px 4px; }
+.offers-list { display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; }
+.offer {
+  display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px; width: 108px;
+  background: var(--panel); border: 2px solid var(--line); border-radius: 16px;
+}
+.offer img { width: 88px; height: 88px; border-radius: 12px; display: block; }
+.offer span { font-weight: 800; font-size: 16px; }
+.offer.selected { border-color: var(--gold-hi); box-shadow: 0 0 16px rgba(240, 198, 97, .55); }
+.offer.selected span { color: var(--gold-hi); }
+.offers-hint { text-align: center; margin: 10px 0 0; }

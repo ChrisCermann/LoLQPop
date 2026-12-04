@@ -155,6 +155,10 @@ class DemoLcu:
             self.ready_check["playerResponse"] = "Declined"
             await self.emit("/lol-matchmaking/v1/ready-check", self.ready_check)
             return None
+        if path == "/lol-lobby-team-builder/champ-select/v1/subset-champion-list":
+            if self.session and self.session.get("suggestions") and self.current_group():
+                return self.session["suggestions"]
+            raise LcuError("There is no available pickable subset champion data", 404)
         if path == "/lol-lobby/v2/lobby":
             return copy.deepcopy(self.lobby)
         if path == "/lol-lobby/v2/lobby/matchmaking/search":
@@ -279,6 +283,19 @@ class DemoLcu:
             self.session = None
             await self.emit("/lol-champ-select/v1/session", None, "Delete")
             return
+        # planning phase like the real client: the first bans are already "in progress"
+        # but can only be completed in BAN_PICK; picks can be declared as intent
+        self.session["timer"]["phase"] = "PLANNING"
+        for a in self.session["actions"][0]:
+            a["isInProgress"] = True
+        self.start_turn(12)
+        for _ in range(24):
+            if not self.session:
+                break
+            await asyncio.sleep(0.5)
+            await self.push_session()
+        if self.session:
+            self.session["timer"]["phase"] = "BAN_PICK"
         while self.session:
             group = self.current_group()
             if group is None:
@@ -352,9 +369,7 @@ class DemoLcu:
         if not self.session:
             raise LcuError("No active delegate", 404)
         if path.endswith("/pickable-champion-ids") or path.endswith("/bannable-champion-ids"):
-            if self.session.get("suggestions") and self.current_group():
-                return self.session["suggestions"]
-            return self.available()
+            return self.available()  # like the real client: all owned, offers come separately
         if path == "/lol-champ-select/v1/session":
             return self.session
         me = next(p for p in self.session["myTeam"] if p["cellId"] == self.session["localPlayerCellId"])
@@ -391,6 +406,8 @@ class DemoLcu:
             if action["isInProgress"] and isinstance(body, dict) and body.get("championId"):
                 action["championId"] = body["championId"]
             if path.endswith("/complete") or (isinstance(body, dict) and body.get("completed")):
+                if self.session["timer"]["phase"] == "PLANNING":
+                    return None  # the real client answers OK but does not complete anything
                 if not action["isInProgress"]:
                     raise LcuError("Action is not in progress", 500)
                 if action["championId"] in self.taken():

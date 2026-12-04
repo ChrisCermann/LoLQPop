@@ -5,6 +5,8 @@ from __future__ import annotations
 import hmac
 from urllib.parse import urlsplit
 
+from .. import __version__
+
 COOKIE_NAME = "lolqpop_token"
 COOKIE_MAX_AGE = 365 * 24 * 3600
 
@@ -35,7 +37,7 @@ button{{background:#c89b3c;color:#111;font-weight:700;border:0}}
 .err{{color:#ff6b6b}}
 </style></head><body>
 <form method="post" action="/login">
-<h1>LoLQPop</h1>
+<h1>LoLQPop <small style="font-size:14px;opacity:.6">v{__version__}</small></h1>
 <p>Scanne den QR-Code in der Konsole am PC oder gib den Token aus der <code>config.toml</code> ein.</p>
 {error}
 <input name="token" type="password" placeholder="Token" autocomplete="current-password" required>
@@ -44,4 +46,4 @@ button{{background:#c89b3c;color:#111;font-weight:700;border:0}}
 
 
 def login_page(error: str = "") -> str:
-    return LOGIN_PAGE.format(error=f'<p class="err">{error}</p>' if error else "")
+    return LOGIN_PAGE.format(error=f'<p class="err">{error}</p>' if error else "", __version__=__version__)

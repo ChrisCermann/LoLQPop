@@ -21,6 +21,8 @@ PICKABLE_URI = f"{BASE}/pickable-champion-ids"
 BANNABLE_URI = f"{BASE}/bannable-champion-ids"
 MY_SELECTION_URI = f"{SESSION_URI}/my-selection"
 SKINS_URI = f"{BASE}/skin-carousel-skins"
+# ARAM: Mayhem start choice: the few champions offered to me (not part of the session)
+SUBSET_URI = "/lol-lobby-team-builder/champ-select/v1/subset-champion-list"
 REROLL_URI = f"{MY_SELECTION_URI}/reroll"
 REROLL_POINTS_URI = "/lol-summoner/v1/current-summoner/rerollPoints"
 ARAM_DUMP_PATH = APP_DIR / "champselect-aram.json"
@@ -101,8 +103,19 @@ def flatten_actions(session: dict[str, Any]) -> list[dict[str, Any]]:
     return _raw_actions(session)
 
 
+def is_planning(session: dict[str, Any]) -> bool:
+    """Planning phase of draft: everyone declares a pick intent, nobody bans or picks yet.
+
+    The client already marks the first ban actions as "in progress" here, but
+    completing them only works once the BAN_PICK phase starts.
+    """
+    return (session.get("timer") or {}).get("phase") == "PLANNING"
+
+
 def my_current_action(session: dict[str, Any]) -> dict[str, Any] | None:
     """My action that is in progress right now (ban or pick)."""
+    if is_planning(session):
+        return None
     local = session.get("localPlayerCellId")
     for a in flatten_actions(session):
         if a.get("actorCellId") == local and a.get("isInProgress") and not a.get("completed"):
@@ -188,7 +201,7 @@ def build_view(session: dict[str, Any]) -> dict[str, Any]:
     """Reduce the LCU session to what the phone needs to show."""
     local = session.get("localPlayerCellId")
     actions = flatten_actions(session)
-    in_progress = [a for a in actions if a.get("isInProgress") and not a.get("completed")]
+    in_progress = [] if is_planning(session) else [a for a in actions if a.get("isInProgress") and not a.get("completed")]
     acting_cells = {a.get("actorCellId") for a in in_progress}
     locked_cells = {a.get("actorCellId") for a in actions if a.get("type") == "pick" and a.get("completed")}
     bench = in_bench_phase(session)
@@ -253,13 +266,14 @@ def build_view(session: dict[str, Any]) -> dict[str, Any]:
 
 class ChampSelectFeature(Feature):
     name = "champ_select"
-    subscriptions = (BASE,)
+    subscriptions = (BASE, SUBSET_URI)
 
     def __init__(self, ctx) -> None:
         super().__init__(ctx)
         self._session: dict[str, Any] | None = None
         self._received_at = 0.0
         self._pickable: list[int] = []
+        self._subset: list[int] = []
         self._bannable: list[int] = []
         self._last_action_key: tuple[Any, ...] | None = None
         self._skins_raw: Any = None
@@ -290,6 +304,9 @@ class ChampSelectFeature(Feature):
         elif event.uri == BANNABLE_URI and isinstance(event.data, list):
             self._bannable = event.data
             self.ctx.changed()
+        elif event.uri == SUBSET_URI:
+            self._subset = [c for c in event.data if isinstance(c, int)] if isinstance(event.data, list) and not deleted else []
+            self.ctx.changed()
         elif event.uri == SKINS_URI:
             self._skins_raw = None if deleted else event.data
             self.ctx.changed()
@@ -299,6 +316,7 @@ class ChampSelectFeature(Feature):
         self._received_at = time.monotonic()
         if self._session is None:
             self._pickable, self._bannable, self._last_action_key = [], [], None
+            self._subset = []
             self._skins_raw, self._skins_champion = None, 0
             self._reroll_points = None
         else:
@@ -313,6 +331,8 @@ class ChampSelectFeature(Feature):
             if key != self._last_action_key:
                 self._last_action_key = key
                 await self._refresh_available()
+            elif self._wants_subset() and not self._subset:
+                await self._refresh_subset()  # offers may arrive a moment after the session
                 if is_bench_mode(self._session):
                     await self._refresh_reroll_points()
             champion = build_view(self._session)["me"]["champion_id"]
@@ -350,6 +370,27 @@ class ChampSelectFeature(Feature):
                     setattr(self, attr, ids)
             except LcuError as exc:
                 log.debug("Could not load %s: %s", uri, exc.message)
+        await self._refresh_subset()
+
+    def _wants_subset(self) -> bool:
+        session = self._session or {}
+        return bool(session.get("allowSubsetChampionPicks")) and my_open_pick(session) is not None
+
+    async def _refresh_subset(self) -> None:
+        if not self._wants_subset():
+            self._subset = []
+            return
+        try:
+            ids = await self.ctx.lcu.request("GET", SUBSET_URI)
+        except LcuError as exc:  # 404 while there is no offer
+            log.debug("Could not load champion offers: %s", exc.message)
+            return
+        if isinstance(ids, list):
+            self._subset = [c for c in ids if isinstance(c, int)]
+
+    def _effective_pickable(self) -> list[int]:
+        """With an offer (ARAM: Mayhem) only the offered champions can be picked."""
+        return self._subset if self._subset and self._wants_subset() else self._pickable
 
     def state(self) -> dict[str, Any]:
         if self._session is None:
@@ -357,7 +398,8 @@ class ChampSelectFeature(Feature):
         view = build_view(self._session)
         elapsed_ms = int((time.monotonic() - self._received_at) * 1000)
         view["time_left_ms"] = max(0, view["time_left_ms"] - elapsed_ms)
-        view["pickable"] = self._pickable
+        view["pickable"] = self._effective_pickable()
+        view["offers"] = self._subset if self._wants_subset() else []
         view["skins"] = build_skins(self._skins_raw, view["me"]["champion_id"])
         view["bannable"] = self._bannable
         if view["bench"]["enabled"] and view["bench"]["rerolls"] is None:
@@ -373,11 +415,21 @@ class ChampSelectFeature(Feature):
             raise ActionError("Keine Champion-Auswahl aktiv.")
         return self._session
 
-    def _check_available(self, action_type: str, champion_id: int) -> None:
+    async def _check_available(self, action_type: str, champion_id: int) -> None:
         if action_type == "ban" and self._bannable and champion_id not in self._bannable:
-            raise ActionError("Dieser Champion kann nicht gebannt werden.")
-        if action_type == "pick" and self._pickable and champion_id not in self._pickable:
-            raise ActionError("Dieser Champion ist nicht verfügbar.")
+            await self._refresh_available()  # the cached list may be from an earlier phase
+            if self._bannable and champion_id not in self._bannable:
+                session = self._session or {}
+                intents = {p.get("championPickIntent") for p in session.get("myTeam") or []}
+                if champion_id in intents:
+                    raise ActionError("Ein Mitspieler will diesen Champion spielen, bannen geht nicht.")
+                raise ActionError("Dieser Champion kann nicht gebannt werden.")
+        pickable = self._effective_pickable()
+        if action_type == "pick" and pickable and champion_id not in pickable:
+            await self._refresh_available()
+            pickable = self._effective_pickable()
+            if pickable and champion_id not in pickable:
+                raise ActionError("Dieser Champion ist nicht verfügbar.")
 
     async def action_hover(self, payload: dict[str, Any]) -> None:
         """Select a champion without locking it (or set the pick intent before my turn)."""
@@ -386,7 +438,7 @@ class ChampSelectFeature(Feature):
         action = my_current_action(session) or my_pending_pick(session)
         if action is None:
             raise ActionError("Du hast gerade keine Auswahl zu treffen.")
-        self._check_available(action.get("type", ""), champion_id)
+        await self._check_available(action.get("type", ""), champion_id)
         await self.ctx.lcu.request("PATCH", action_uri(action["id"]), {"championId": champion_id})
 
     async def action_lock(self, payload: dict[str, Any]) -> None:
@@ -402,7 +454,7 @@ class ChampSelectFeature(Feature):
             champion_id = build_view(session)["me"]["champion_id"]
         if not isinstance(champion_id, int) or champion_id <= 0:
             raise ActionError("Wähle zuerst einen Champion aus.")
-        self._check_available(action.get("type", ""), champion_id)
+        await self._check_available(action.get("type", ""), champion_id)
         action_id = action["id"]
         uri = action_uri(action_id)
         log.info("Lock-in: action %s (%s), champion %s", action_id, action.get("type"), champion_id)

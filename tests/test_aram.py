@@ -140,3 +140,28 @@ async def test_aram_sessions_dumped_at_start_and_assignment(no_dumps_in_project)
     dump.unlink()
     await feature.on_event(event(SESSION_URI, ARAM_SESSION))
     assert not dump.exists()  # once per game
+
+
+async def test_mayhem_offers_are_the_only_pickable_champions():
+    from lolqpop.features.champ_select import SUBSET_URI
+
+    session = dict(mayhem_start())
+    controller, lcu, feature = await started(session, pickable=(LUX, ZED, AHRI, JINX))
+    assert feature.state()["offers"] == []  # endpoint answered 404 so far
+    lcu.on("GET", SUBSET_URI, [ZED, AHRI])
+    await feature.on_event(event(SESSION_URI, session))  # next update fetches the offers
+    state = feature.state()
+    assert state["offers"] == [ZED, AHRI] and state["pickable"] == [ZED, AHRI]
+    assert (await controller.run_action("champ_select", "hover", {"champion_id": LUX}))["ok"] is False
+    assert (await controller.run_action("champ_select", "hover", {"champion_id": ZED}))["ok"] is True
+    # after the pick is done there are no offers any more
+    await feature.on_event(event(SESSION_URI, ARAM_SESSION))
+    assert feature.state()["offers"] == []
+
+
+async def test_mayhem_offers_from_event():
+    from lolqpop.features.champ_select import SUBSET_URI
+
+    controller, lcu, feature = await started(mayhem_start())
+    await feature.on_event(event(SUBSET_URI, [ZED, AHRI]))
+    assert feature.state()["offers"] == [ZED, AHRI]

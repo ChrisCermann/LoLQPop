@@ -143,6 +143,7 @@ function onState(msg) {
     return;
   }
   app.version = msg.version;
+  if (msg.version) $("app-version").textContent = "v" + msg.version;
   app.state = msg;
   app.stateAt = performance.now();
   if (msg.game_data_version !== app.gameDataVersion && msg.connection.status === "connected") {
@@ -410,8 +411,10 @@ function renderChamp(cs) {
   const isBan = action && action.type === "ban";
   const available = new Set(isBan ? cs.bannable : cs.pickable);
   const canChoose = !bench && (!!action || me.can_set_intent);
+  const offers = startChoice ? cs.offers || [] : [];
   updateGrid(available, canChoose, isBan);
-  $("picker").classList.toggle("hidden", !canChoose);
+  $("picker").classList.toggle("hidden", !canChoose || offers.length > 0);
+  renderOffers(offers, canChoose);
   renderBench(cs);
   document.querySelector(".bans").classList.toggle("hidden", !!bench || !!startChoice);
   const hint = $("grid-hint");
@@ -439,6 +442,22 @@ function renderChamp(cs) {
   renderSpell($("spell1"), me.spell1_id);
   renderSpell($("spell2"), me.spell2_id);
   renderSkins(cs);
+}
+
+// --- ARAM: Mayhem offers -----------------------------------------------------------
+
+function renderOffers(offers, canChoose) {
+  $("offers").classList.toggle("hidden", !offers.length);
+  setHtml(
+    $("offers-list"),
+    offers
+      .map((id) => {
+        const c = app.champsById.get(id);
+        return `<button type="button" class="offer${id === app.selected ? " selected" : ""}" data-offer="${id}"${canChoose ? "" : " disabled"}>
+          <img src="${champIcon(id)}" alt=""><span>${escapeHtml(c ? c.name : "")}</span></button>`;
+      })
+      .join("")
+  );
 }
 
 // --- ARAM bench -----------------------------------------------------------------
@@ -710,6 +729,10 @@ $("btn-lock").addEventListener("click", async () => {
   btn.disabled = true;
   const result = await send("champ_select", "lock", app.selected ? { champion_id: app.selected } : {});
   if (!result.ok) render();
+});
+$("offers-list").addEventListener("click", (ev) => {
+  const btn = ev.target.closest("[data-offer]");
+  if (btn && !btn.disabled) onChampionTap(Number(btn.dataset.offer));
 });
 $("aram-bench").addEventListener("click", async (ev) => {
   const btn = ev.target.closest("[data-bench]");
