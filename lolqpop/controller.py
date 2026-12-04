@@ -6,6 +6,7 @@ import logging
 from collections.abc import Callable
 from typing import Any
 
+from . import __version__
 from .config import Config
 from .features.base import ActionError, Feature, FeatureContext
 from .game_data import GameData
@@ -78,6 +79,7 @@ class Controller:
     def snapshot(self) -> dict[str, Any]:
         status = self.lcu.status
         return {
+            "version": __version__,  # the web app reloads itself when this changes
             "connection": {"status": status.value, "message": STATUS_MESSAGES[status]},
             "game_data_version": self.game_data.version,
             "features": {name: feature.state() for name, feature in self.features.items()},

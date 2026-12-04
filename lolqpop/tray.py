@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import os
 import subprocess
+import threading
 import webbrowser
 from pathlib import Path
 
@@ -14,7 +15,8 @@ from PIL import Image, ImageDraw
 from .autostart import Autostart, launch_args
 from .config import BUNDLE_DIR, CONFIG_PATH
 from .controller import Controller
-from .runtime import LOG_PATH, ServerThread, SingleInstance
+from .runtime import LOG_PATH, ServerThread, SingleInstance, message_box
+from .updater import Release, UpdateError, Updater
 
 log = logging.getLogger(__name__)
 
@@ -28,6 +30,12 @@ STATUS_COLORS = {
     "connected": (34, 197, 94),
     "ready_check": (239, 68, 68),
 }
+
+# First update check shortly after the start, then every few hours
+UPDATE_FIRST_DELAY = 60.0
+UPDATE_INTERVAL = 6 * 3600.0
+# No restart for an update while one of these is going on
+BUSY_PHASES = {"ReadyCheck", "ChampSelect", "GameStart", "InProgress", "Reconnect"}
 
 PHASE_TEXT = {
     "Lobby": "Lobby",
@@ -75,12 +83,20 @@ class TrayApp:
         instance: SingleInstance,
         autostart: Autostart,
         pair_url: str,
+        updater: Updater | None = None,
+        auto_check: bool = False,
     ) -> None:
         self.controller = controller
         self.server = server
         self.instance = instance
         self.autostart = autostart
         self.pair_url = pair_url
+        self.updater = updater  # None when running from source
+        self.auto_check = auto_check
+        self.release: Release | None = None  # newer version found
+        self._notified_version = ""
+        self._update_lock = threading.Lock()
+        self._stop = threading.Event()
         self._base = Image.open(ICON_PATH).convert("RGBA").resize((64, 64), Image.LANCZOS)
         self._images = {key: status_image(self._base, key) for key in STATUS_COLORS}
         self._status = ("waiting", "LoLQPop – Warte auf League of Legends")
@@ -106,6 +122,12 @@ class TrayApp:
             pystray.Menu.SEPARATOR,
             item("Einstellungen öffnen (config.toml)", self.open_config),
             item("Logdatei öffnen", self.open_log),
+            item("Nach Updates suchen", self.check_updates_now),
+            item(
+                lambda _: f"Update auf Version {self.release.version} installieren" if self.release else "",
+                self.install_update,
+                visible=lambda _: self.release is not None,
+            ),
             item("Neu starten (nach Änderung der Einstellungen)", self.restart),
             pystray.Menu.SEPARATOR,
             item("Beenden", self.quit),
@@ -142,7 +164,72 @@ class TrayApp:
         if LOG_PATH.exists():
             os.startfile(LOG_PATH)
 
+    # --- updates ---------------------------------------------------------------
+
+    def _update_loop(self) -> None:
+        delay = UPDATE_FIRST_DELAY
+        while not self._stop.wait(delay):
+            delay = UPDATE_INTERVAL
+            try:
+                self._check(user=False)
+            except Exception:
+                log.exception("Update check failed")
+
+    def _check(self, user: bool) -> None:
+        if self.updater is None:
+            if user:
+                message_box("Updates gibt es nur für die LoLQPop.exe.\nIm Quellcode-Ordner: git pull")
+            return
+        try:
+            release = self.updater.check()
+        except UpdateError as exc:
+            log.warning("%s", exc)
+            if user:
+                message_box(str(exc), error=True)
+            return
+        self.release = release
+        self.icon.update_menu()
+        if release is None:
+            if user:
+                message_box(f"Du hast die neueste Version ({self.updater.current_version}).")
+        elif user or release.version != self._notified_version:
+            self._notified_version = release.version
+            self.icon.notify(
+                f"Version {release.version} ist da. Rechtsklick aufs Tray-Icon → „Update installieren“.",
+                "LoLQPop-Update verfügbar",
+            )
+
+    def check_updates_now(self, *_args) -> None:
+        threading.Thread(target=self._check, args=(True,), daemon=True).start()
+
+    def install_update(self, *_args) -> None:
+        threading.Thread(target=self._install, daemon=True).start()
+
+    def _install(self) -> None:
+        if self.updater is None or self.release is None:
+            return
+        if not self._update_lock.acquire(blocking=False):
+            return  # already downloading
+        try:
+            phase = self.controller.snapshot()["features"].get("gameflow", {}).get("phase", "")
+            if phase in BUSY_PHASES:
+                message_box("Gerade läuft ein Match. Installiere das Update bitte danach.")
+                return
+            self.icon.notify(f"Lade Version {self.release.version} …", "LoLQPop-Update")
+            try:
+                new_file = self.updater.download(self.release)
+                self.updater.install(new_file)
+            except (UpdateError, OSError) as exc:
+                log.warning("Update failed: %s", exc)
+                message_box(f"Update fehlgeschlagen:\n{exc}", error=True)
+                return
+            log.info("Update to %s installed, restarting", self.release.version)
+            self.restart()
+        finally:
+            self._update_lock.release()
+
     def _shutdown(self) -> None:
+        self._stop.set()
         self.server.stop()
         self.instance.release()
 
@@ -158,4 +245,8 @@ class TrayApp:
         self.icon.stop()
 
     def run(self) -> None:
+        if self.updater is not None:
+            self.updater.cleanup()
+            if self.auto_check:
+                threading.Thread(target=self._update_loop, daemon=True).start()
         self.icon.run()

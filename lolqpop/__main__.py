@@ -11,6 +11,7 @@ import logging
 import socket
 import sys
 import webbrowser
+from pathlib import Path
 
 import qrcode
 import uvicorn
@@ -23,6 +24,7 @@ from .features import FEATURES
 from .lcu import EventBus, LcuConnection
 from .notify import NtfyNotifier
 from .runtime import LOG_PATH, ServerThread, SingleInstance, message_box, port_available, setup_logging
+from .updater import Updater
 from .web import create_app
 from .web.pair import PairingInfo
 
@@ -108,7 +110,8 @@ def run_background() -> int:
     log.info("LoLQPop %s running in background, web app at %s", __version__, base_url)
     if created:
         webbrowser.open(pair_url + "?first=1")
-    TrayApp(controller, server, instance, autostart, pair_url).run()
+    updater = Updater(Path(sys.executable)) if FROZEN else None
+    TrayApp(controller, server, instance, autostart, pair_url, updater, config.update.check).run()
     return 0
 
 

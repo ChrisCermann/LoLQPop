@@ -91,3 +91,15 @@ def test_websocket_state_and_action(setup):
         result = ws.receive_json()
         assert result == {"type": "result", "id": 7, "ok": True}
     assert lcu.calls_to("POST", ACCEPT_URI) == [None]
+
+
+def test_index_links_static_files_with_version(setup):
+    from lolqpop import __version__
+
+    client, _ = setup
+    client.cookies.set(COOKIE_NAME, TOKEN)
+    html = client.get("/").text
+    for name in ("style.css", "app.js", "runes.js"):
+        assert f"/static/{name}?v={__version__}" in html
+    assert client.get(f"/static/app.js?v={__version__}").status_code == 200
+    assert client.get("/api/state").json()["version"] == __version__

@@ -1,0 +1,100 @@
+import pytest
+
+from lolqpop import tray as tray_module
+from lolqpop.updater import Release, UpdateError
+
+from .fakes import make_controller
+
+RELEASE = Release("9.9.9", "exe", "sum", "page")
+
+
+class FakeUpdater:
+    current_version = "1.3.0"
+
+    def __init__(self, release=RELEASE, fail=None):
+        self.release, self.fail = release, fail
+        self.installed = []
+
+    def check(self):
+        if self.fail:
+            raise UpdateError(self.fail)
+        return self.release
+
+    def download(self, release):
+        return "new.exe"
+
+    def install(self, path):
+        self.installed.append(path)
+
+    def cleanup(self):
+        pass
+
+
+@pytest.fixture
+def app(monkeypatch):
+    boxes, notes = [], []
+    monkeypatch.setattr(tray_module, "message_box", lambda text, error=False: boxes.append(text))
+    controller, lcu, _ = make_controller()
+
+    def build(updater, phase="Lobby"):
+        controller.features["gameflow"].phase = phase
+        tray = tray_module.TrayApp(controller, server=None, instance=None, autostart=None, pair_url="x", updater=updater)
+        tray.icon.notify = lambda text, title="": notes.append(text)
+        tray.icon.update_menu = lambda: None
+        tray.restarted = False
+        tray.restart = lambda *a: setattr(tray, "restarted", True)
+        return tray
+
+    return build, boxes, notes
+
+
+def test_check_notifies_once_per_version(app):
+    build, boxes, notes = app
+    tray = build(FakeUpdater())
+    tray._check(user=False)
+    tray._check(user=False)
+    assert tray.release == RELEASE and len(notes) == 1 and boxes == []
+
+
+def test_check_up_to_date_only_tells_when_asked(app):
+    build, boxes, notes = app
+    tray = build(FakeUpdater(release=None))
+    tray._check(user=False)
+    assert boxes == [] and notes == []
+    tray._check(user=True)
+    assert "neueste Version" in boxes[0]
+
+
+def test_check_error_shown_only_when_asked(app):
+    build, boxes, _ = app
+    tray = build(FakeUpdater(fail="kaputt"))
+    tray._check(user=False)
+    assert boxes == []
+    tray._check(user=True)
+    assert boxes == ["kaputt"]
+
+
+def test_install_and_restart(app):
+    build, boxes, _ = app
+    updater = FakeUpdater()
+    tray = build(updater)
+    tray._check(user=False)
+    tray._install()
+    assert updater.installed == ["new.exe"] and tray.restarted and boxes == []
+
+
+def test_no_install_during_a_match(app):
+    build, boxes, _ = app
+    updater = FakeUpdater()
+    tray = build(updater, phase="ChampSelect")
+    tray._check(user=False)
+    tray._install()
+    assert updater.installed == [] and not tray.restarted
+    assert "Match" in boxes[0]
+
+
+def test_running_from_source_has_no_updates(app):
+    build, boxes, _ = app
+    tray = build(None)
+    tray._check(user=True)
+    assert "git pull" in boxes[0]

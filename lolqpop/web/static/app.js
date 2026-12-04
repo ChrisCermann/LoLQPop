@@ -137,6 +137,12 @@ function onResult(msg) {
 }
 
 function onState(msg) {
+  // the PC runs a new version (update installed): load the new web app
+  if (app.version && msg.version && msg.version !== app.version) {
+    location.reload();
+    return;
+  }
+  app.version = msg.version;
   app.state = msg;
   app.stateAt = performance.now();
   if (msg.game_data_version !== app.gameDataVersion && msg.connection.status === "connected") {

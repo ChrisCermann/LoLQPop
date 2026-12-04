@@ -56,6 +56,11 @@ class LobbyConfig:
 
 
 @dataclass
+class UpdateConfig:
+    check: bool = True
+
+
+@dataclass
 class LcuConfig:
     lockfile: str = DEFAULT_LOCKFILE
 
@@ -67,6 +72,7 @@ class Config:
     ready_check: ReadyCheckConfig = field(default_factory=ReadyCheckConfig)
     champ_select: ChampSelectConfig = field(default_factory=ChampSelectConfig)
     lobby: LobbyConfig = field(default_factory=LobbyConfig)
+    update: UpdateConfig = field(default_factory=UpdateConfig)
     lcu: LcuConfig = field(default_factory=LcuConfig)
 
 
@@ -76,6 +82,7 @@ _SECTIONS = {
     "ready_check": ReadyCheckConfig,
     "champ_select": ChampSelectConfig,
     "lobby": LobbyConfig,
+    "update": UpdateConfig,
     "lcu": LcuConfig,
 }
 

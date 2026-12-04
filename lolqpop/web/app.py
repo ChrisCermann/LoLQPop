@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 from collections import OrderedDict
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -15,6 +16,7 @@ from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
+from .. import __version__
 from ..controller import Controller
 from ..lcu import LcuError
 from .auth import COOKIE_MAX_AGE, COOKIE_NAME, login_page, same_origin, token_valid
@@ -25,6 +27,8 @@ log = logging.getLogger(__name__)
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 ASSET_PREFIX = "/lol-game-data/assets/"
+# script and style references in index.html, e.g. /static/app.js"
+STATIC_URL = re.compile(r'(/static/[\w./-]+\.(?:js|css))"')
 ASSET_CACHE_SIZE = 600
 # Paths reachable without the token (login itself, pairing page has its own local-only check)
 PUBLIC_PATHS = {"/login", "/pair", "/pair/autostart"}
@@ -119,7 +123,10 @@ def create_app(
 
     @app.get("/")
     async def index():
-        return FileResponse(STATIC_DIR / "index.html", headers={"Cache-Control": "no-cache"})
+        # version in the script/style URLs, so a reload after an update gets the new files
+        html = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
+        html = STATIC_URL.sub(lambda m: f'{m.group(1)}?v={__version__}"', html)
+        return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
 
     @app.get("/sw.js")
     async def service_worker():
