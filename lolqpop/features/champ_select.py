@@ -24,6 +24,12 @@ SKINS_URI = f"{BASE}/skin-carousel-skins"
 REROLL_URI = f"{MY_SELECTION_URI}/reroll"
 REROLL_POINTS_URI = "/lol-summoner/v1/current-summoner/rerollPoints"
 ARAM_DUMP_PATH = APP_DIR / "champselect-aram.json"
+# Leaving champ select ("dodge"): the client has no REST endpoint for queues, only this RMS call.
+DODGE_URI = (
+    "/lol-login/v1/session/invoke?destination=lcdsServiceProxy&method=call"
+    "&args=%5B%22%22%2C%22teambuilder-draft%22%2C%22quitV2%22%2C%22%22%5D"
+)
+CUSTOM_CANCEL_URI = "/lol-lobby/v1/lobby/custom/cancel-champ-select"
 ASSET_PREFIX = "/lol-game-data/assets/"
 HEX_COLOR = re.compile(r"#[0-9a-fA-F]{3,8}")
 DEBUG_DUMP_PATH = APP_DIR / "champselect-debug.json"
@@ -467,3 +473,12 @@ class ChampSelectFeature(Feature):
         await self.ctx.lcu.request("POST", REROLL_URI)
         await self._refresh_reroll_points()
         self.ctx.changed()
+
+    async def action_dodge(self, payload: dict[str, Any]) -> None:
+        """Leave champ select. In queues this is a dodge (LP loss and queue lockout)."""
+        session = self._require_session()
+        if payload.get("confirm") is not True:
+            raise ActionError("Verlassen muss bestätigt werden.")
+        custom = bool(session.get("isCustomGame"))
+        log.warning("Leaving champ select (%s)", "custom game" if custom else "dodge")
+        await self.ctx.lcu.request("POST", CUSTOM_CANCEL_URI if custom else DODGE_URI)

@@ -359,3 +359,5 @@ body.rune-editing .view.champ { padding-bottom: calc(24px + var(--safe-bottom));
 .lobby-status { min-height: 1.3em; margin: 4px 0 0; text-align: center; }
 .lobby-btn { margin-top: 4px; }
 #btn-search-start { min-height: 72px; font-size: 24px; }
+
+.btn-dodge { margin-top: 28px; background: transparent; color: var(--red); border: 1px solid var(--red); font-size: 16px; padding: 12px; }

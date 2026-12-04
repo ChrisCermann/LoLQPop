@@ -677,6 +677,18 @@ $("btn-search-start").addEventListener("click", async (ev) => {
   await send("lobby", "start_search");
   render();
 });
+$("btn-dodge").addEventListener("click", async () => {
+  const cs = app.state && app.state.features.champ_select;
+  if (!cs || !cs.active) return;
+  const question = cs.is_custom
+    ? "Champion-Auswahl wirklich verlassen?"
+    : "Champion-Auswahl wirklich verlassen (Dodge)?
+
+Das gibt eine Queue-Sperre und kostet in Ranked LP.";
+  if (!window.confirm(question)) return;
+  const result = await send("champ_select", "dodge", { confirm: true });
+  if (result.ok) toast("Champion-Auswahl verlassen.", "info");
+});
 $("btn-search-cancel").addEventListener("click", () => send("lobby", "cancel_search"));
 $("btn-lobby-runes").addEventListener("click", () => {
   app.runesOpen = true;

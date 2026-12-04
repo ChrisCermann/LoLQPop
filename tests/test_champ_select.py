@@ -301,3 +301,23 @@ def test_favorites_resolution():
     assert gd.resolve_favorites(["kaisa", "Miss Fortune", "MonkeyKing", "Unknown", "Kai'Sa"]) == [145, 21, 62]
     assert -1 not in gd.champions
     assert gd.champions[60062].variant and not gd.champions[62].variant
+
+
+async def test_dodge_needs_confirmation():
+    from lolqpop.features.champ_select import DODGE_URI
+
+    controller, lcu, _ = await started(SESSION_BAN_PHASE)
+    assert (await controller.run_action("champ_select", "dodge", {}))["ok"] is False
+    assert (await controller.run_action("champ_select", "dodge", {"confirm": "yes"}))["ok"] is False
+    assert lcu.calls_to("POST", DODGE_URI) == []
+    assert (await controller.run_action("champ_select", "dodge", {"confirm": True}))["ok"] is True
+    assert lcu.calls_to("POST", DODGE_URI) == [None]
+    assert "quitV2" in __import__("urllib.parse").parse.unquote(DODGE_URI)
+
+
+async def test_leave_custom_game_champ_select():
+    from lolqpop.features.champ_select import CUSTOM_CANCEL_URI
+
+    controller, lcu, _ = await started(dict(SESSION_BAN_PHASE, isCustomGame=True))
+    assert (await controller.run_action("champ_select", "dodge", {"confirm": True}))["ok"] is True
+    assert lcu.calls_to("POST", CUSTOM_CANCEL_URI) == [None]
