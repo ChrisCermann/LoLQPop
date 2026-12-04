@@ -409,7 +409,12 @@ function renderChamp(cs) {
   }
 
   const isBan = action && action.type === "ban";
-  const available = new Set(isBan ? cs.bannable : cs.pickable);
+  // bans: everything except what the session blocks (the client's bannable list can be outdated)
+  const available = isBan
+    ? new Set(
+        [...app.champsById.values()].filter((c) => !c.variant && !(cs.ban_blocked || []).includes(c.id)).map((c) => c.id)
+      )
+    : new Set(cs.pickable);
   const canChoose = !bench && (!!action || me.can_set_intent);
   const offers = startChoice ? cs.offers || [] : [];
   updateGrid(available, canChoose, isBan);

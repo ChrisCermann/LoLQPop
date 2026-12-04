@@ -197,6 +197,28 @@ def build_skins(carousel: Any, champion_id: int) -> list[dict[str, Any]]:
     return [s for s in skins if isinstance(s["id"], int)]
 
 
+def ban_blocked(session: dict[str, Any]) -> dict[int, str]:
+    """Champions I cannot ban right now, with the reason.
+
+    Computed from the session instead of /bannable-champion-ids: at the switch
+    from PLANNING to BAN_PICK the client still answered with an outdated list
+    and the app greyed out every champion.
+    """
+    blocked: dict[int, str] = {}
+    for a in _raw_actions(session):
+        cid = a.get("championId")
+        if a.get("completed") and isinstance(cid, int) and cid > 0:
+            blocked[cid] = "Dieser Champion ist schon gebannt." if a.get("type") == "ban" else "Dieser Champion ist schon gewählt."
+    local = session.get("localPlayerCellId")
+    for p in session.get("myTeam") or []:
+        if p.get("cellId") == local:
+            continue
+        for cid in (p.get("championPickIntent"), p.get("championId")):
+            if isinstance(cid, int) and cid > 0:
+                blocked.setdefault(cid, "Ein Mitspieler will diesen Champion spielen, bannen geht nicht.")
+    return blocked
+
+
 def build_view(session: dict[str, Any]) -> dict[str, Any]:
     """Reduce the LCU session to what the phone needs to show."""
     local = session.get("localPlayerCellId")
@@ -402,6 +424,7 @@ class ChampSelectFeature(Feature):
         view["offers"] = self._subset if self._wants_subset() else []
         view["skins"] = build_skins(self._skins_raw, view["me"]["champion_id"])
         view["bannable"] = self._bannable
+        view["ban_blocked"] = sorted(ban_blocked(self._session))
         if view["bench"]["enabled"] and view["bench"]["rerolls"] is None:
             view["bench"]["rerolls"] = self._reroll_points
         gameflow = self.ctx.get_feature("gameflow")
@@ -416,14 +439,14 @@ class ChampSelectFeature(Feature):
         return self._session
 
     async def _check_available(self, action_type: str, champion_id: int) -> None:
-        if action_type == "ban" and self._bannable and champion_id not in self._bannable:
-            await self._refresh_available()  # the cached list may be from an earlier phase
+        if action_type == "ban":
+            reason = ban_blocked(self._session or {}).get(champion_id)
+            if reason:
+                raise ActionError(reason)
             if self._bannable and champion_id not in self._bannable:
-                session = self._session or {}
-                intents = {p.get("championPickIntent") for p in session.get("myTeam") or []}
-                if champion_id in intents:
-                    raise ActionError("Ein Mitspieler will diesen Champion spielen, bannen geht nicht.")
-                raise ActionError("Dieser Champion kann nicht gebannt werden.")
+                # only for analysis: the client list was wrong before, the client checks the ban itself
+                log.info("Ban of %s although /bannable-champion-ids (%s entries) does not list it", champion_id, len(self._bannable))
+            return
         pickable = self._effective_pickable()
         if action_type == "pick" and pickable and champion_id not in pickable:
             await self._refresh_available()

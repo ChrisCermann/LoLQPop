@@ -135,7 +135,7 @@ async def test_hover_ban():
 async def test_hover_rejects_unavailable_champion():
     controller, lcu, _ = await started(SESSION_BAN_PHASE)
     result = await controller.run_action("champ_select", "hover", {"champion_id": ZED})
-    assert result == {"ok": False, "error": "Dieser Champion kann nicht gebannt werden."}
+    assert result == {"ok": False, "error": "Dieser Champion ist schon gebannt."}
     assert lcu.calls_to("PATCH", action_uri(2)) == []
 
 
@@ -349,10 +349,28 @@ async def test_planning_hover_sets_pick_intent():
     assert result["ok"] is False
 
 
-async def test_ban_check_refreshes_stale_list():
+async def test_ban_ignores_outdated_bannable_list():
+    # seen in a real draft: after PLANNING the client's list did not contain the champions
     controller, lcu, feature = await started(SESSION_BAN_PHASE, bannable=(AHRI,))
-    lcu.on("GET", BANNABLE_URI, [AHRI, LUX])  # the client allows more now
     assert (await controller.run_action("champ_select", "hover", {"champion_id": LUX}))["ok"] is True
+    assert lcu.calls_to("PATCH", action_uri(2)) == [{"championId": LUX}]
+
+
+def test_ban_blocked_from_session():
+    from lolqpop.features.champ_select import ban_blocked
+
+    session = pick_phase_session(hovered=AHRI)
+    session["myTeam"].append({"cellId": 1, "championId": 0, "championPickIntent": LUX})
+    blocked = ban_blocked(session)
+    assert blocked[ZED] == "Dieser Champion ist schon gebannt."
+    assert blocked[JINX] == "Dieser Champion ist schon gewählt."
+    assert blocked[LUX] == "Ein Mitspieler will diesen Champion spielen, bannen geht nicht."
+    assert AHRI not in blocked  # my own hover does not block
+
+
+async def test_state_lists_ban_blocked():
+    controller, lcu, feature = await started(SESSION_BAN_PHASE)
+    assert feature.state()["ban_blocked"] == [ZED]
 
 
 async def test_ban_of_teammate_intent_explained():

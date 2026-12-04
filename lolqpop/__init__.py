@@ -1,3 +1,3 @@
 """LoLQPop: control the League of Legends client from your phone."""
 
-__version__ = "1.3.3"
+__version__ = "1.3.4"
