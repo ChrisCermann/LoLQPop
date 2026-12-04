@@ -53,6 +53,7 @@ class ChampSelectConfig:
 @dataclass
 class LobbyConfig:
     notify_join: bool = True
+    notify_invite: bool = True
 
 
 @dataclass

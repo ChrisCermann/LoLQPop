@@ -31,6 +31,8 @@ favorites = ["Ahri", "Jinx", "Lux"]
 [lobby]
 # Push notification when someone joins your lobby.
 notify_join = true
+# Push notification when someone invites you to a lobby.
+notify_invite = true
 
 [update]
 # Look for new versions on GitHub (only the .exe). You are asked before installing.

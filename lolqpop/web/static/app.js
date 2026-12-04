@@ -20,7 +20,7 @@ const GAMEFLOW_LABELS = {
 };
 
 const IDLE_TEXT = {
-  None: ["🏠", "Bereit", "Starte eine Queue im Client. Bei einem Match bekommst du eine Push-Nachricht."],
+  None: ["🏠", "Bereit", "Erstelle eine Lobby – hier oder im Client. Bei einem Match bekommst du eine Push-Nachricht."],
   Lobby: ["👥", "In der Lobby", "Starte die Suche im Client."],
   Matchmaking: ["🔎", "Suche läuft …", "Sobald ein Match gefunden wird, erscheint hier der Annehmen-Button."],
   GameStart: ["⚔️", "Spiel startet", "Viel Erfolg!"],
@@ -231,6 +231,7 @@ function render() {
   }
 
   if (window.runesUI) runesUI.update();
+  if (window.lobbyUI) lobbyUI.update(f.lobby || {}, flow);
   tick();
 }
 
@@ -266,7 +267,7 @@ function slotHtml(p) {
 
 function renderLobby(lobby, flow) {
   const searching = flow.phase === "Matchmaking";
-  $("lobby-title").textContent = flow.queue_name || (lobby.is_custom ? "Benutzerdefiniert" : "Lobby");
+  $("lobby-title").textContent = lobby.queue_name || flow.queue_name || (lobby.is_custom ? "Benutzerdefiniert" : "Lobby");
   $("lobby-count").textContent = lobby.size ? `${lobby.members.length}/${lobby.size}` : "";
   const members = lobby.members.map((m) => {
     const icon = m.icon ? `<img src="${asset(m.icon)}" alt="">` : `<div class="lm-noicon"></div>`;
@@ -297,6 +298,7 @@ function renderLobby(lobby, flow) {
   $("btn-search-start").classList.toggle("hidden", searching || !lobby.is_leader);
   $("btn-search-start").disabled = !lobby.can_start;
   $("btn-search-cancel").classList.toggle("hidden", !searching);
+  if (window.lobbyUI) lobbyUI.renderLobbyTools(lobby, searching);
 }
 
 // --- team overview tab ------------------------------------------------------

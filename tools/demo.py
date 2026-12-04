@@ -40,6 +40,22 @@ FALLBACK_CHAMPS = [
     {"id": 157, "name": "Yasuo", "alias": "Yasuo"},
     {"id": 412, "name": "Thresh", "alias": "Thresh"},
 ]
+FALLBACK_QUEUES = [
+    {"id": i, "description": n, "queueAvailability": "Available", "isVisible": True, "isCustom": False, "category": "PvP",
+     "gameSelectModeGroup": g, "gameSelectCategory": "kPvP", "showPositionSelector": pos}
+    for i, n, g, pos in [(400, "Draft Pick", "kSummonersRift", True), (420, "Ranked Solo/Duo", "kSummonersRift", True),
+                         (450, "ARAM", "kARAM", False)]
+]
+# Made-up friends (the real friend list is never used in the demo)
+DEMO_FRIENDS = [
+    {"puuid": "demo-f1", "summonerId": 11, "gameName": "Buddy", "gameTag": "EUW", "availability": "chat",
+     "product": "league_of_legends", "icon": 588, "lol": {"gameStatus": "outOfGame"}},
+    {"puuid": "demo-f2", "summonerId": 12, "gameName": "Kumpel", "gameTag": "EUW", "availability": "away",
+     "product": "league_of_legends", "icon": 29, "lol": {}},
+    {"puuid": "demo-f3", "summonerId": 13, "gameName": "Zocker", "gameTag": "EUW", "availability": "dnd",
+     "product": "league_of_legends", "icon": 7, "lol": {"gameStatus": "inGame"}},
+    {"puuid": "demo-f4", "summonerId": 14, "gameName": "Schläfer", "gameTag": "EUW", "availability": "offline", "product": "", "icon": 1},
+]
 FALLBACK_SPELLS = [
     {"id": i, "name": n, "gameModes": ["CLASSIC"], "iconPath": ""}
     for i, n in [(4, "Flash"), (14, "Ignite"), (12, "Teleport"), (7, "Heal"), (3, "Exhaust"), (11, "Smite")]
@@ -116,7 +132,10 @@ class DemoLcu:
         self.turn_deadline = 0.0
         self.aram = "--aram" in sys.argv
         self.searching = False
-        self.lobby = make_lobby()
+        self.lobby: dict[str, Any] | None = make_lobby()
+        self.received: list[dict] = []
+        queues = self._load_json("/lol-game-queues/v1/queues")  # read-only from the real client
+        self.queues = queues if isinstance(queues, list) else FALLBACK_QUEUES
         self.rerolls = 2
         # Rune pages: copied once from the real client (read-only), then changed only in memory
         self.rune_pages = self._load_json("/lol-perks/v1/pages") or []
@@ -164,7 +183,40 @@ class DemoLcu:
                 return self.session["suggestions"]
             raise LcuError("There is no available pickable subset champion data", 404)
         if path == "/lol-lobby/v2/lobby":
-            return copy.deepcopy(self.lobby)
+            return await self.lobby_request(method, body)
+        if path == "/lol-lobby/v2/lobby/members/localMember/position-preferences":
+            me = self.lobby["localMember"]
+            me["firstPositionPreference"], me["secondPositionPreference"] = body["firstPreference"], body["secondPreference"]
+            self.lobby["members"][0] = me
+            await self.emit("/lol-lobby/v2/lobby", copy.deepcopy(self.lobby))
+            return None
+        if path == "/lol-lobby/v2/lobby/invitations":
+            for inv in body:
+                friend = next(f for f in DEMO_FRIENDS if f["puuid"] == inv["toPuuid"])
+                self.lobby["invitations"].append({"toSummonerName": f"{friend['gameName']}#{friend['gameTag']}", "toPuuid": friend["puuid"], "state": "Pending"})
+                asyncio.get_running_loop().call_later(3, lambda f=friend: asyncio.ensure_future(self.member_joins(f)))
+            await self.emit("/lol-lobby/v2/lobby", copy.deepcopy(self.lobby))
+            return body
+        if path == "/lol-lobby/v2/received-invitations":
+            return copy.deepcopy(self.received)
+        if path.startswith("/lol-lobby/v2/received-invitations/"):
+            inv_id, answer = path.split("/")[-2:]
+            self.received = [r for r in self.received if r["invitationId"] != inv_id]
+            await self.emit("/lol-lobby/v2/received-invitations", copy.deepcopy(self.received))
+            if answer == "accept":
+                host = {"puuid": "demo-host", "gameName": "Host", "gameTag": "EUW", "isLeader": True, "summonerIconId": 4568,
+                        "firstPositionPreference": "UNSELECTED", "secondPositionPreference": "UNSELECTED"}
+                me = make_lobby()["localMember"] | {"isLeader": False}
+                self.lobby = make_lobby() | {"partyId": "host-party", "members": [host, me], "localMember": me, "invitations": []}
+                self.lobby["gameConfig"]["queueId"] = 450
+                self.lobby["gameConfig"]["showPositionSelector"] = False
+                self.lobby["canStartActivity"] = False
+                await self.emit("/lol-lobby/v2/lobby", copy.deepcopy(self.lobby))
+            return None
+        if path == "/lol-game-queues/v1/queues":
+            return self.queues
+        if path == "/lol-chat/v1/friends":
+            return DEMO_FRIENDS
         if path == "/lol-lobby/v2/lobby/matchmaking/search":
             self.searching = method == "POST"
             self.phase = "Matchmaking" if self.searching else "Lobby"
@@ -190,15 +242,60 @@ class DemoLcu:
 
     # --- scenario -----------------------------------------------------------
 
+    async def lobby_request(self, method: str, body: Any) -> Any:
+        if method == "GET":
+            if self.lobby is None:
+                raise LcuError("LOBBY_NOT_FOUND", 404)
+            return copy.deepcopy(self.lobby)
+        if method == "DELETE":
+            self.lobby = None
+            self.searching = False
+            await self.emit("/lol-lobby/v2/lobby", None, "Delete")
+            asyncio.get_running_loop().call_later(6, lambda: asyncio.ensure_future(self.invite_me()))
+            return None
+        # POST: create a lobby or change its mode
+        if self.lobby is None:
+            self.lobby = make_lobby()
+            self.lobby["invitations"] = []
+        queue = next((q for q in self.queues if q["id"] == body["queueId"]), {})
+        self.lobby["gameConfig"]["queueId"] = body["queueId"]
+        self.lobby["gameConfig"]["showPositionSelector"] = bool(queue.get("showPositionSelector"))
+        await self.emit("/lol-lobby/v2/lobby", copy.deepcopy(self.lobby))
+        return copy.deepcopy(self.lobby)
+
+    async def member_joins(self, friend: dict) -> None:
+        if self.lobby is None:
+            return
+        self.lobby["invitations"] = [i for i in self.lobby["invitations"] if i["toPuuid"] != friend["puuid"]]
+        self.lobby["members"].append({"puuid": friend["puuid"], "gameName": friend["gameName"], "gameTag": friend["gameTag"],
+                                      "isLeader": False, "summonerIconId": friend["icon"],
+                                      "firstPositionPreference": "UTILITY", "secondPositionPreference": "BOTTOM"})
+        await self.emit("/lol-lobby/v2/lobby", copy.deepcopy(self.lobby))
+
+    async def invite_me(self) -> None:
+        """A friend invites me a moment after I left my lobby."""
+        if self.lobby is not None:
+            return
+        self.received = [{"invitationId": "demo-inv", "fromPuuid": "demo-host", "fromSummonerName": "Host#EUW",
+                          "state": "Pending", "canAcceptInvitation": True, "gameConfig": {"queueId": 450}}]
+        await self.emit("/lol-lobby/v2/received-invitations", copy.deepcopy(self.received))
+
     async def run(self) -> None:
         asyncio.ensure_future(self.friend_joins())
         while True:
+            while self.lobby is None:  # left: wait for a new lobby (created in the app or invitation)
+                if self.phase != "None":
+                    self.phase = "None"
+                    await self.emit("/lol-gameflow/v1/gameflow-phase", self.phase)
+                await asyncio.sleep(0.3)
             self.phase = "Lobby"
             await self.emit("/lol-gameflow/v1/gameflow-phase", self.phase)
             await self.emit("/lol-lobby/v2/lobby", copy.deepcopy(self.lobby))
             self.searching = False
-            while not self.searching:  # "Suche starten" in the app
+            while not self.searching and self.lobby is not None:  # "Suche starten" in the app
                 await asyncio.sleep(0.3)
+            if self.lobby is None:
+                continue
             await asyncio.sleep(3)
             if not self.searching:
                 continue
@@ -222,6 +319,8 @@ class DemoLcu:
 
     async def friend_joins(self) -> None:
         await asyncio.sleep(6)
+        if self.lobby is None:
+            return
         self.lobby["members"].append(
             {"puuid": "demo-friend", "gameName": "Buddy", "gameTag": "EUW", "isLeader": False, "summonerIconId": 588,
              "firstPositionPreference": "UTILITY", "secondPositionPreference": "BOTTOM"}
@@ -502,6 +601,9 @@ async def main() -> None:
 
         async def lobby_join(self, name: str, members: int, size: int) -> None:
             print(f"(Demo) Push: {name} ist deiner Lobby beigetreten ({members}/{size})")
+
+        async def lobby_invite(self, name: str, queue: str) -> None:
+            print(f"(Demo) Push: {name} lädt dich zu {queue} ein")
 
     lcu = DemoLcu(bus, assets, champs, spells)
     controller = Controller(config, lcu, bus, _Notifier())

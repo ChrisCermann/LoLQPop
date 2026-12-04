@@ -398,3 +398,38 @@ body.rune-editing .view.champ { padding-bottom: calc(24px + var(--safe-bottom));
 .toggle-row input:checked + .switch { background: var(--green); }
 .toggle-row input:checked + .switch::after { transform: translateX(22px); }
 .toggle-row input:focus-visible + .switch { outline: 2px solid var(--gold-hi); outline-offset: 2px; }
+
+/* --- lobby from the phone --- */
+.idle-main-btn { margin-top: 18px; max-width: 520px; }
+.received-invites { width: 100%; max-width: 520px; display: flex; flex-direction: column; gap: 8px; }
+.received-invites:empty { display: none; }
+.invite-card {
+  display: flex; flex-direction: column; gap: 8px; padding: 12px; text-align: left;
+  background: #10261a; border: 1px solid var(--green); border-radius: 14px;
+}
+.invite-buttons { display: flex; gap: 8px; justify-content: flex-end; }
+.invite-buttons .chip { padding: 9px 14px; }
+.lobby-tools { display: flex; gap: 8px; flex-wrap: wrap; }
+.lobby-tools .chip { padding: 9px 12px; }
+.pos-row { display: flex; align-items: center; gap: 8px; }
+.pos-btn {
+  flex: 1; padding: 10px; border-radius: 12px; border: 1px solid var(--gold);
+  background: var(--panel-2); color: var(--gold-hi); font-weight: 700;
+}
+.btn-leave-lobby { background: transparent; color: var(--red); border: 1px solid rgba(239, 68, 68, .6); font-size: 16px; padding: 12px; }
+.list-sheet-body { max-height: 60vh; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+.list-sheet-body .section-title { margin: 8px 0 2px; }
+.list-item {
+  display: flex; align-items: center; gap: 10px; padding: 13px 14px; text-align: left;
+  background: var(--panel-2); border: 1px solid var(--line); border-radius: 12px; color: var(--text); font-size: 16px;
+}
+.list-item span:first-child { flex: 1; }
+.list-item.current { border-color: var(--gold); color: var(--gold-hi); }
+.list-item .tag { font-size: 11px; color: var(--gold); border: 1px solid var(--gold); border-radius: 6px; padding: 1px 6px; }
+.pos-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.friend { display: flex; align-items: center; gap: 10px; padding: 8px 10px; background: var(--panel-2); border-radius: 12px; }
+.friend img, .friend .lm-noicon { width: 40px; height: 40px; border-radius: 50%; flex: none; }
+.friend.offline { opacity: .5; }
+.friend-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.friend-text b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.friend .chip { padding: 8px 12px; }

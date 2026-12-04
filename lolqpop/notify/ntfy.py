@@ -18,6 +18,8 @@ class Notifier(Protocol):
 
     async def lobby_join(self, name: str, members: int, size: int) -> None: ...
 
+    async def lobby_invite(self, name: str, queue: str) -> None: ...
+
 
 class NtfyNotifier:
     def __init__(self, config: NtfyConfig, click_url: str) -> None:
@@ -68,3 +70,7 @@ class NtfyNotifier:
     async def lobby_join(self, name: str, members: int, size: int) -> None:
         count = f" ({members}/{size})" if size else ""
         await self.send("Lobby", f"{name} ist deiner Lobby beigetreten{count}.", priority=3, tags=["wave"])
+
+    async def lobby_invite(self, name: str, queue: str) -> None:
+        mode = f" zu {queue}" if queue else ""
+        await self.send("Einladung", f"{name} lädt dich{mode} ein. In der App annehmen oder ablehnen.", priority=4, tags=["envelope"])

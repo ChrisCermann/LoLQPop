@@ -40,6 +40,8 @@
     <div id="idle-icon" class="big-icon">🎮</div>
     <h2 id="idle-title">Bereit</h2>
     <p id="idle-text" class="muted"></p>
+    <div class="received-invites"></div>
+    <button id="btn-create-lobby" class="btn btn-accept idle-main-btn" type="button">Lobby erstellen</button>
     <button id="btn-open-runes" class="btn btn-secondary idle-btn" type="button">Runen bearbeiten</button>
     <label class="toggle-row">
       <span class="toggle-text"><b>Auto-Accept</b><span class="muted small">Matches automatisch annehmen</span></span>
@@ -54,6 +56,16 @@
       <h2 id="lobby-title">Lobby</h2>
       <span id="lobby-count" class="muted"></span>
     </div>
+    <div class="received-invites"></div>
+    <div class="lobby-tools">
+      <button id="btn-lobby-mode" class="chip" type="button">Modus ändern</button>
+      <button id="btn-invite" class="chip" type="button">＋ Freunde einladen</button>
+    </div>
+    <div id="lobby-positions" class="pos-row">
+      <span class="muted small">Positionen</span>
+      <button class="pos-btn" type="button" data-slot="0"></button>
+      <button class="pos-btn" type="button" data-slot="1"></button>
+    </div>
     <div id="lobby-members" class="lobby-members"></div>
     <div id="lobby-invites" class="lobby-invites"></div>
     <label class="toggle-row">
@@ -65,6 +77,7 @@
     <button id="btn-search-start" class="btn btn-accept lobby-btn" type="button">Suche starten</button>
     <button id="btn-search-cancel" class="btn btn-decline lobby-btn hidden" type="button">Suche abbrechen</button>
     <button id="btn-lobby-runes" class="btn btn-secondary lobby-btn" type="button">Runen bearbeiten</button>
+    <button id="btn-leave-lobby" class="btn btn-leave-lobby lobby-btn" type="button">Lobby verlassen</button>
   </section>
 
   <!-- Runes outside of champ select -->
@@ -193,6 +206,15 @@
     </div>
   </div>
 
+  <!-- Generic list sheet: game modes, positions, friends -->
+  <div id="list-sheet" class="sheet hidden" role="dialog" aria-modal="true">
+    <div class="sheet-panel">
+      <div id="list-sheet-title" class="sheet-title"></div>
+      <div id="list-sheet-body" class="list-sheet-body"></div>
+      <button id="list-sheet-close" class="btn btn-secondary" type="button">Schließen</button>
+    </div>
+  </div>
+
   <div id="toast" class="toast hidden" role="alert"></div>
 
   <!-- Rune panel: moved between champ select tab and the runes view -->
@@ -227,5 +249,6 @@
 
   <script src="/static/app.js"></script>
   <script src="/static/runes.js"></script>
+  <script src="/static/lobby.js"></script>
 </body>
 </html>

@@ -46,12 +46,16 @@ class FakeNotifier:
     def __init__(self) -> None:
         self.ready_checks: list[bool] = []
         self.lobby_joins: list[tuple[str, int, int]] = []
+        self.lobby_invites: list[tuple[str, str]] = []
 
     async def ready_check(self, auto_accept: bool) -> None:
         self.ready_checks.append(auto_accept)
 
     async def lobby_join(self, name: str, members: int, size: int) -> None:
         self.lobby_joins.append((name, members, size))
+
+    async def lobby_invite(self, name: str, queue: str) -> None:
+        self.lobby_invites.append((name, queue))
 
 
 def make_controller(config: Config | None = None, feature_classes=None) -> tuple[Controller, FakeLcu, FakeNotifier]:
