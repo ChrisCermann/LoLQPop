@@ -149,12 +149,11 @@ async def test_hover_sets_intent_when_not_my_turn():
 
 
 @pytest.fixture(autouse=True)
-def fast_lock_checks(monkeypatch, tmp_path):
+def fast_lock_checks(monkeypatch, no_dumps_in_project):
     from lolqpop.features import champ_select
 
     monkeypatch.setattr(champ_select, "LOCK_CONFIRM_DELAY", 0)
-    monkeypatch.setattr(champ_select, "DEBUG_DUMP_PATH", tmp_path / "champselect-debug.json")
-    return tmp_path / "champselect-debug.json"
+    return no_dumps_in_project / "champselect-debug.json"
 
 
 def simulate_client(lcu, session, locks_via):

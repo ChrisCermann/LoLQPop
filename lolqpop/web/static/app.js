@@ -317,11 +317,13 @@ function renderChamp(cs) {
   const action = me.action;
   const turn = cs.turn;
 
-  $("cs-phase").textContent = CS_PHASES[cs.phase] || cs.phase;
+  const bench = cs.bench && cs.bench.enabled;
+  $("cs-phase").textContent = bench ? "ARAM · Zufallschampions" : CS_PHASES[cs.phase] || cs.phase;
   const turnEl = $("cs-turn");
   let turnText;
   let turnClass = "";
-  if (cs.phase === "FINALIZATION") turnText = "Zauber & Runen anpassen";
+  if (bench) turnText = "Tauschen oder neu würfeln";
+  else if (cs.phase === "FINALIZATION") turnText = "Zauber & Runen anpassen";
   else if (cs.phase === "PLANNING") turnText = "Pick-Absicht wählen";
   else if (cs.phase === "GAME_STARTING") turnText = "Gleich geht's los";
   else if (turn.mine) {
@@ -353,11 +355,12 @@ function renderChamp(cs) {
 
   const isBan = action && action.type === "ban";
   const available = new Set(isBan ? cs.bannable : cs.pickable);
-  const canChoose = !!action || me.can_set_intent;
+  const canChoose = !bench && (!!action || me.can_set_intent);
   updateGrid(available, canChoose, isBan);
   $("picker").classList.toggle("hidden", !canChoose);
+  renderBench(cs);
   const hint = $("grid-hint");
-  hint.classList.toggle("hidden", canChoose);
+  hint.classList.toggle("hidden", canChoose || bench);
   hint.textContent = me.locked
     ? "✓ Gelockt – warte auf die anderen."
     : cs.phase === "FINALIZATION"
@@ -366,7 +369,7 @@ function renderChamp(cs) {
 
   // dock
   const lockBtn = $("btn-lock");
-  lockBtn.textContent = isBan ? "Bannen" : me.locked ? "Gelockt" : action ? "Lock-in" : "Warten …";
+  lockBtn.textContent = bench ? "Zufall" : isBan ? "Bannen" : me.locked ? "Gelockt" : action ? "Lock-in" : "Warten …";
   lockBtn.classList.toggle("ban", !!isBan);
   lockBtn.disabled = !action || !app.selected;
   const shownChamp = app.selected || me.champion_id;
@@ -381,6 +384,38 @@ function renderChamp(cs) {
   renderSpell($("spell1"), me.spell1_id);
   renderSpell($("spell2"), me.spell2_id);
   renderSkins(cs);
+}
+
+// --- ARAM bench -----------------------------------------------------------------
+
+function renderBench(cs) {
+  const bench = cs.bench || {};
+  $("aram").classList.toggle("hidden", !bench.enabled);
+  if (!bench.enabled) return;
+  const mine = cs.me.champion_id;
+  const champ = app.champsById.get(mine);
+  const icon = $("aram-icon");
+  if (mine) {
+    const src = champIcon(mine);
+    if (icon.getAttribute("src") !== src) icon.setAttribute("src", src);
+  } else icon.removeAttribute("src");
+  $("aram-name").textContent = champ ? champ.name : "–";
+  const reroll = $("btn-reroll");
+  reroll.classList.toggle("hidden", !bench.can_reroll);
+  reroll.disabled = bench.rerolls === 0;
+  reroll.textContent = bench.rerolls == null ? "🎲 Neu würfeln" : `🎲 Neu würfeln (${bench.rerolls})`;
+  setHtml(
+    $("aram-bench"),
+    bench.champions.length
+      ? bench.champions
+          .map((id) => {
+            const c = app.champsById.get(id);
+            return `<button type="button" class="champ-btn" data-bench="${id}"><img src="${champIcon(id)}" alt="">
+              <span>${escapeHtml(c ? c.name : "")}</span></button>`;
+          })
+          .join("")
+      : '<p class="muted small">Die Bank ist leer.</p>'
+  );
 }
 
 // --- skins ------------------------------------------------------------------
@@ -600,6 +635,18 @@ $("btn-lock").addEventListener("click", async () => {
   btn.disabled = true;
   const result = await send("champ_select", "lock", app.selected ? { champion_id: app.selected } : {});
   if (!result.ok) render();
+});
+$("aram-bench").addEventListener("click", async (ev) => {
+  const btn = ev.target.closest("[data-bench]");
+  if (!btn) return;
+  btn.disabled = true;
+  await send("champ_select", "bench_swap", { champion_id: Number(btn.dataset.bench) });
+  btn.disabled = false;
+});
+$("btn-reroll").addEventListener("click", async (ev) => {
+  ev.currentTarget.disabled = true;
+  await send("champ_select", "reroll");
+  render();
 });
 $("tab-skins").addEventListener("click", (ev) => {
   const btn = ev.target.closest("[data-skin]");

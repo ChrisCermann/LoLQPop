@@ -21,6 +21,9 @@ PICKABLE_URI = f"{BASE}/pickable-champion-ids"
 BANNABLE_URI = f"{BASE}/bannable-champion-ids"
 MY_SELECTION_URI = f"{SESSION_URI}/my-selection"
 SKINS_URI = f"{BASE}/skin-carousel-skins"
+REROLL_URI = f"{MY_SELECTION_URI}/reroll"
+REROLL_POINTS_URI = "/lol-summoner/v1/current-summoner/rerollPoints"
+ARAM_DUMP_PATH = APP_DIR / "champselect-aram.json"
 ASSET_PREFIX = "/lol-game-data/assets/"
 HEX_COLOR = re.compile(r"#[0-9a-fA-F]{3,8}")
 DEBUG_DUMP_PATH = APP_DIR / "champselect-debug.json"
@@ -33,7 +36,31 @@ def action_uri(action_id: int) -> str:
     return f"{SESSION_URI}/actions/{action_id}"
 
 
+def bench_swap_uri(champion_id: int) -> str:
+    return f"{SESSION_URI}/bench/swap/{champion_id}"
+
+
+def is_bench_mode(session: dict[str, Any]) -> bool:
+    """ARAM-like modes: random champions, a shared bench and rerolls instead of pick turns."""
+    return bool(session.get("benchEnabled"))
+
+
+def bench_champions(session: dict[str, Any]) -> list[int]:
+    ids = []
+    for entry in session.get("benchChampions") or []:
+        cid = entry.get("championId") if isinstance(entry, dict) else entry
+        if isinstance(cid, int) and cid > 0:
+            ids.append(cid)
+    # older clients: plain id list
+    ids += [c for c in session.get("benchChampionIds") or [] if isinstance(c, int) and c > 0 and c not in ids]
+    return ids
+
+
 def flatten_actions(session: dict[str, Any]) -> list[dict[str, Any]]:
+    # In bench modes there is nothing to pick or lock: ignore whatever actions the client lists,
+    # otherwise a tap in the grid would "hover" a champion that is not really mine.
+    if is_bench_mode(session):
+        return []
     return [a for group in session.get("actions") or [] for a in group if isinstance(a, dict)]
 
 
@@ -55,10 +82,12 @@ def my_pending_pick(session: dict[str, Any]) -> dict[str, Any] | None:
     return None
 
 
-def _player(p: dict[str, Any], local_cell: Any, locked_cells: set[int], acting_cells: set[int], ally: bool) -> dict[str, Any]:
+def _player(
+    p: dict[str, Any], local_cell: Any, locked_cells: set[int], acting_cells: set[int], ally: bool, bench: bool = False
+) -> dict[str, Any]:
     cell = p.get("cellId")
     champion = p.get("championId") or 0
-    intent = p.get("championPickIntent") or 0
+    intent = 0 if bench else p.get("championPickIntent") or 0
     name = p.get("gameName") or ""
     if name and p.get("tagLine"):
         name = f"{name}#{p['tagLine']}"
@@ -125,9 +154,13 @@ def build_view(session: dict[str, Any]) -> dict[str, Any]:
     in_progress = [a for a in actions if a.get("isInProgress") and not a.get("completed")]
     acting_cells = {a.get("actorCellId") for a in in_progress}
     locked_cells = {a.get("actorCellId") for a in actions if a.get("type") == "pick" and a.get("completed")}
+    bench = is_bench_mode(session)
+    if bench:
+        # the champion in myTeam is the assigned one, there is no separate lock
+        locked_cells = {p.get("cellId") for p in (session.get("myTeam") or []) + (session.get("theirTeam") or [])}
 
-    my_team = [_player(p, local, locked_cells, acting_cells, True) for p in session.get("myTeam") or []]
-    their_team = [_player(p, local, locked_cells, acting_cells, False) for p in session.get("theirTeam") or []]
+    my_team = [_player(p, local, locked_cells, acting_cells, True, bench) for p in session.get("myTeam") or []]
+    their_team = [_player(p, local, locked_cells, acting_cells, False, bench) for p in session.get("theirTeam") or []]
     me = next((p for p in my_team if p["is_me"]), None)
 
     ally_bans = [a["championId"] for a in actions if a.get("type") == "ban" and a.get("completed") and a.get("isAllyAction") and a.get("championId")]
@@ -170,6 +203,12 @@ def build_view(session: dict[str, Any]) -> dict[str, Any]:
         "their_team": their_team,
         "bans": {"ally": ally_bans, "enemy": enemy_bans},
         "is_custom": bool(session.get("isCustomGame")),
+        "bench": {
+            "enabled": bench,
+            "champions": bench_champions(session) if bench else [],
+            "can_reroll": bench and bool(session.get("allowRerolling")),
+            "rerolls": session.get("rerollsRemaining") if isinstance(session.get("rerollsRemaining"), int) else None,
+        },
     }
 
 
@@ -186,6 +225,8 @@ class ChampSelectFeature(Feature):
         self._last_action_key: tuple[Any, ...] | None = None
         self._skins_raw: Any = None
         self._skins_champion = 0
+        self._reroll_points: int | None = None
+        self._aram_dumped_game: Any = None
 
     # --- state updates -------------------------------------------------
 
@@ -219,6 +260,7 @@ class ChampSelectFeature(Feature):
         if self._session is None:
             self._pickable, self._bannable, self._last_action_key = [], [], None
             self._skins_raw, self._skins_champion = None, 0
+            self._reroll_points = None
         else:
             # Availability changes with every turn (picks/bans of others), refresh when it advances
             current = my_current_action(self._session)
@@ -231,7 +273,13 @@ class ChampSelectFeature(Feature):
             if key != self._last_action_key:
                 self._last_action_key = key
                 await self._refresh_available()
+                if is_bench_mode(self._session):
+                    await self._refresh_reroll_points()
             champion = build_view(self._session)["me"]["champion_id"]
+            if champion and is_bench_mode(self._session) and self._aram_dumped_game != self._session.get("gameId"):
+                # keep one real ARAM session per game for checking the bench handling
+                self._aram_dumped_game = self._session.get("gameId")
+                self._dump_session("bench mode session", ARAM_DUMP_PATH)
             if champion != self._skins_champion:
                 self._skins_champion = champion
                 await self._refresh_skins()
@@ -246,6 +294,15 @@ class ChampSelectFeature(Feature):
         except LcuError as exc:
             log.debug("Could not load skins: %s", exc.message)
             self._skins_champion = 0  # try again with the next session update
+
+    async def _refresh_reroll_points(self) -> None:
+        try:
+            points = await self.ctx.lcu.request("GET", REROLL_POINTS_URI)
+        except LcuError as exc:
+            log.debug("Could not load reroll points: %s", exc.message)
+            return
+        if isinstance(points, dict) and isinstance(points.get("numberOfRolls"), int):
+            self._reroll_points = points["numberOfRolls"]
 
     async def _refresh_available(self) -> None:
         for uri, attr in ((PICKABLE_URI, "_pickable"), (BANNABLE_URI, "_bannable")):
@@ -265,6 +322,8 @@ class ChampSelectFeature(Feature):
         view["pickable"] = self._pickable
         view["skins"] = build_skins(self._skins_raw, view["me"]["champion_id"])
         view["bannable"] = self._bannable
+        if view["bench"]["enabled"] and view["bench"]["rerolls"] is None:
+            view["bench"]["rerolls"] = self._reroll_points
         gameflow = self.ctx.get_feature("gameflow")
         view["spells"] = self.ctx.game_data.spells_for_mode(getattr(gameflow, "game_mode", ""))
         return view
@@ -354,13 +413,14 @@ class ChampSelectFeature(Feature):
                 return True
         return False
 
-    def _dump_session(self, reason: str) -> None:
-        """Save the raw session next to the config to analyse lock-in problems."""
+    def _dump_session(self, reason: str, path=None) -> None:
+        """Save the raw session next to the config to analyse problems with a mode."""
+        path = path or DEBUG_DUMP_PATH
         try:
-            DEBUG_DUMP_PATH.write_text(
+            path.write_text(
                 json.dumps({"reason": reason, "session": self._session}, indent=2, ensure_ascii=False), encoding="utf-8"
             )
-            log.warning("Champ select debug dump written to %s (%s)", DEBUG_DUMP_PATH, reason)
+            log.info("Champ select debug dump written to %s (%s)", path, reason)
         except OSError as exc:
             log.warning("Could not write debug dump: %s", exc)
 
@@ -384,3 +444,26 @@ class ChampSelectFeature(Feature):
         if skin_id not in owned:
             raise ActionError("Diesen Skin besitzt du nicht.")
         await self.ctx.lcu.request("PATCH", MY_SELECTION_URI, {"selectedSkinId": skin_id})
+
+    async def action_bench_swap(self, payload: dict[str, Any]) -> None:
+        """ARAM: take a champion from the bench."""
+        session = self._require_session()
+        if not is_bench_mode(session):
+            raise ActionError("In diesem Modus gibt es keine Bank.")
+        champion_id = int_arg(payload, "champion_id")
+        if champion_id not in bench_champions(session):
+            raise ActionError("Dieser Champion liegt nicht (mehr) auf der Bank.")
+        log.info("Bench swap to champion %s", champion_id)
+        await self.ctx.lcu.request("POST", bench_swap_uri(champion_id))
+
+    async def action_reroll(self, payload: dict[str, Any]) -> None:
+        """ARAM: reroll my random champion."""
+        session = self._require_session()
+        if not is_bench_mode(session) or not session.get("allowRerolling"):
+            raise ActionError("Neu würfeln geht in diesem Modus nicht.")
+        if self._reroll_points == 0 and not isinstance(session.get("rerollsRemaining"), int):
+            raise ActionError("Keine Würfe mehr übrig.")
+        log.info("Reroll")
+        await self.ctx.lcu.request("POST", REROLL_URI)
+        await self._refresh_reroll_points()
+        self.ctx.changed()
