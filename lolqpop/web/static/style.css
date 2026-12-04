@@ -487,3 +487,15 @@ body.rune-editing .view.champ { padding-bottom: calc(24px + var(--safe-bottom));
 .eog-name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 14px; }
 .eog-player-kda { font-variant-numeric: tabular-nums; font-size: 14px; }
 .eog-chat { max-height: 220px; min-height: 80px; }
+
+/* --- ban phase --- */
+.cs-head.ban-phase { background: linear-gradient(180deg, #2a0f12, var(--bg)); border-bottom-color: rgba(239, 68, 68, .6); }
+.cs-head.ban-phase .cs-phase { color: var(--red); font-weight: 800; }
+.cs-head.ban-phase .timebar-fill { background: var(--red); }
+.cs-head.my-ban { box-shadow: inset 0 -3px 0 var(--red); animation: ban-pulse 1.6s ease-in-out infinite; }
+@keyframes ban-pulse { 50% { background: linear-gradient(180deg, #4a1418, var(--bg)); } }
+.cs-turn.my-ban { color: #ff6b6b; }
+.ban-banner {
+  margin: 4px 10px 8px; padding: 10px 12px; border-radius: 12px;
+  background: #3a1214; border: 1px solid var(--red); color: #ffd7d7; font-size: 14px;
+}

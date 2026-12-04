@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import re
@@ -29,6 +30,14 @@ STATIC_DIR = Path(__file__).resolve().parent / "static"
 ASSET_PREFIX = "/lol-game-data/assets/"
 # script and style references in index.html, e.g. /static/app.js"
 STATIC_URL = re.compile(r'(/static/[\w./-]+\.(?:js|css))"')
+
+
+def static_hash(url: str) -> str:
+    """Short checksum of a static file, so a changed file is never taken from the browser cache."""
+    try:
+        return hashlib.sha256((STATIC_DIR / url.removeprefix("/static/")).read_bytes()).hexdigest()[:8]
+    except OSError:
+        return "0"
 ASSET_CACHE_SIZE = 600
 # Paths reachable without the token (login itself, pairing page has its own local-only check)
 PUBLIC_PATHS = {"/login", "/pair", "/pair/autostart"}
@@ -125,7 +134,7 @@ def create_app(
     async def index():
         # version in the script/style URLs, so a reload after an update gets the new files
         html = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
-        html = STATIC_URL.sub(lambda m: f'{m.group(1)}?v={__version__}"', html)
+        html = STATIC_URL.sub(lambda m: f'{m.group(1)}?v={__version__}.{static_hash(m.group(1))}"', html)
         return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
 
     @app.get("/sw.js")

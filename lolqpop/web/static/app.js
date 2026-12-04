@@ -395,8 +395,8 @@ function renderChamp(cs) {
   else if (cs.phase === "PLANNING") turnText = "Pick-Absicht wählen";
   else if (cs.phase === "GAME_STARTING") turnText = "Gleich geht's los";
   else if (turn.mine) {
-    turnText = turn.type === "ban" ? "Du bist dran: Bannen!" : "Du bist dran: Wählen!";
-    turnClass = "mine";
+    turnText = turn.type === "ban" ? "🚫 Du bannst jetzt!" : "Du bist dran: Wählen!";
+    turnClass = turn.type === "ban" ? "my-ban" : "mine";
   } else if (turn.ally) turnText = turn.type === "ban" ? "Dein Team bannt" : "Dein Team wählt";
   else if (turn.type) {
     turnText = turn.type === "ban" ? "Gegner bannt" : "Gegner wählt";
@@ -404,6 +404,13 @@ function renderChamp(cs) {
   } else turnText = "Warte …";
   turnEl.textContent = turnText;
   turnEl.className = "cs-turn " + turnClass;
+  // bans in progress: the whole header turns red, my own ban gets a banner above the grid
+  const banPhase = !bench && !startChoice && cs.phase !== "PLANNING" && turn.type === "ban";
+  const myBan = banPhase && turn.mine;
+  if (banPhase) $("cs-phase").textContent = "Bann-Phase";
+  document.querySelector(".cs-head").classList.toggle("ban-phase", banPhase);
+  document.querySelector(".cs-head").classList.toggle("my-ban", myBan);
+  $("ban-banner").classList.toggle("hidden", !myBan);
 
   setHtml($("team-ally"), cs.my_team.map(slotHtml).join(""));
   setHtml($("team-enemy"), cs.their_team.map(slotHtml).join(""));
