@@ -143,3 +143,22 @@ async def test_switch_off_cancels_pending_auto_accept():
 async def test_switch_auto_accept_invalid_value():
     controller, lcu, _ = make_controller()
     assert (await controller.run_action("ready_check", "set_auto_accept", {"enabled": "yes"}))["ok"] is False
+
+
+def test_tray_switches_auto_accept_from_another_thread():
+    import threading
+
+    controller, lcu, _ = make_controller()
+    assert controller.run_action_threadsafe("ready_check", "set_auto_accept", {"enabled": True})["ok"] is False  # no loop yet
+
+    loop = asyncio.new_event_loop()
+    thread = threading.Thread(target=loop.run_forever, daemon=True)
+    thread.start()
+    controller._loop = loop  # what Controller.run() does on the server thread
+    try:
+        result = controller.run_action_threadsafe("ready_check", "set_auto_accept", {"enabled": True})
+        assert result == {"ok": True} and controller.config.ready_check.auto_accept is True
+    finally:
+        loop.call_soon_threadsafe(loop.stop)
+        thread.join(2)
+        loop.close()
