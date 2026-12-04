@@ -193,6 +193,12 @@ class DemoLcu:
             raise LcuError("There is no available pickable subset champion data", 404)
         if path == "/lol-lobby/v2/lobby":
             return await self.lobby_request(method, body)
+        if path == "/lol-lobby/v2/lobby/partyType" and self.lobby is not None:
+            self.lobby["partyType"] = body
+            await self.emit("/lol-lobby/v2/lobby", copy.deepcopy(self.lobby))
+            return None
+        if path.startswith("/lol-lobby/v2/lobby/members/") and self.lobby is not None:
+            return await self.member_request(path)
         if path == "/lol-lobby/v1/lobby/custom/start-champ-select":
             self.searching = True  # the run loop skips matchmaking and the ready check for custom games
             return {"success": True, "failedPlayers": []}
@@ -310,6 +316,27 @@ class DemoLcu:
         await self.emit("/lol-lobby/v2/lobby", copy.deepcopy(self.lobby))
         return copy.deepcopy(self.lobby)
 
+    async def member_request(self, path: str) -> Any:
+        """Leader rights: promote, kick, grant/revoke invite (like the client, the result comes as a lobby update)."""
+        _, summoner_id, action = path.rsplit("/", 2)
+        member = next((m for m in self.lobby["members"] if str(m.get("summonerId")) == summoner_id), None)
+        if member is None:
+            raise LcuError("Member not found", 404)
+        me = self.lobby["localMember"]
+        if action == "kick":
+            self.lobby["members"].remove(member)
+            for key in ("customTeam100", "customTeam200", "customSpectators"):
+                if key in self.lobby["gameConfig"]:
+                    self.lobby["gameConfig"][key] = [m for m in self.lobby["gameConfig"][key] if m is not member]
+        elif action == "promote":
+            member["isLeader"], me["isLeader"] = True, False
+            me["allowedKickOthers"] = me["allowedToggleInvite"] = False
+        elif action in ("grant-invite", "revoke-invite"):
+            member["allowedInviteOthers"] = action == "grant-invite"
+        self.lobby["members"][0] = me
+        await self.emit("/lol-lobby/v2/lobby", copy.deepcopy(self.lobby))
+        return int(summoner_id)
+
     def lobby_chat_id(self) -> str:
         return f"{self.lobby['partyId']}@lol-pre-game.eu1.pvp.net"
 
@@ -342,7 +369,8 @@ class DemoLcu:
         if self.lobby is None:
             return
         self.lobby["invitations"] = [i for i in self.lobby["invitations"] if i["toPuuid"] != friend["puuid"]]
-        member = {"puuid": friend["puuid"], "gameName": friend["gameName"], "gameTag": friend["gameTag"],
+        member = {"puuid": friend["puuid"], "summonerId": friend["summonerId"], "allowedInviteOthers": False,
+                  "gameName": friend["gameName"], "gameTag": friend["gameTag"],
                   "isLeader": False, "summonerIconId": friend["icon"],
                   "firstPositionPreference": "UTILITY", "secondPositionPreference": "BOTTOM"}
         self.lobby["members"].append(member)
@@ -452,7 +480,7 @@ class DemoLcu:
         if self.lobby is None:
             return
         self.lobby["members"].append(
-            {"puuid": "demo-friend", "gameName": "Buddy", "gameTag": "EUW", "isLeader": False, "summonerIconId": 588,
+            {"puuid": "demo-friend", "summonerId": 10, "allowedInviteOthers": False, "gameName": "Buddy", "gameTag": "EUW", "isLeader": False, "summonerIconId": 588,
              "firstPositionPreference": "UTILITY", "secondPositionPreference": "BOTTOM"}
         )
         self.lobby["invitations"] = []
@@ -687,9 +715,10 @@ class DemoLcu:
 
 
 def make_lobby() -> dict[str, Any]:
-    me = {"puuid": "demo-me", "gameName": "Me", "gameTag": "EUW", "isLeader": True, "summonerIconId": 29,
-          "firstPositionPreference": "MIDDLE", "secondPositionPreference": "TOP"}
-    return {"partyId": "demo", "canStartActivity": True, "localMember": me, "members": [me],
+    me = {"puuid": "demo-me", "summonerId": 1, "gameName": "Me", "gameTag": "EUW", "isLeader": True, "summonerIconId": 29,
+          "firstPositionPreference": "MIDDLE", "secondPositionPreference": "TOP",
+          "allowedKickOthers": True, "allowedToggleInvite": True, "allowedInviteOthers": True}
+    return {"partyId": "demo", "partyType": "open", "canStartActivity": True, "localMember": me, "members": [me],
             "invitations": [{"toSummonerName": "Buddy", "state": "Pending"}],
             "gameConfig": {"queueId": 420, "maxLobbySize": 5, "isCustom": False, "showPositionSelector": True}}
 

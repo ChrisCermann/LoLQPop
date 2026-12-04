@@ -18,6 +18,13 @@ RECEIVED_URI = "/lol-lobby/v2/received-invitations"
 CUSTOM_START_URI = "/lol-lobby/v1/lobby/custom/start-champ-select"
 QUEUES_URI = "/lol-game-queues/v1/queues"
 FRIENDS_URI = "/lol-chat/v1/friends"
+PARTY_TYPE_URI = f"{LOBBY_URI}/partyType"
+# open: friends can join without an invitation; closed: invitation only ("privat")
+PARTY_TYPES = ("open", "closed")
+
+
+def member_uri(summoner_id: int, action: str) -> str:
+    return f"{LOBBY_URI}/members/{summoner_id}/{action}"
 POSITIONS = ("TOP", "JUNGLE", "MIDDLE", "BOTTOM", "UTILITY", "FILL", "UNSELECTED")
 # Queue groups shown in the app, in this order (TFT is not League)
 QUEUE_GROUPS = {
@@ -302,6 +309,10 @@ class LobbyFeature(Feature):
             "invitations": invitations,
             "is_leader": bool(me and me["leader"]),
             "can_start": bool(lobby.get("canStartActivity")) and bool(me and me["leader"]),
+            # leader rights (the client decides them, e.g. no kicking in some modes)
+            "can_kick": bool(local_member.get("allowedKickOthers")),
+            "can_toggle_invite": bool(local_member.get("allowedToggleInvite")),
+            "party_type": lobby.get("partyType") if lobby.get("partyType") in PARTY_TYPES else "",
         }
 
     def chat_room(self) -> str:
@@ -327,6 +338,8 @@ class LobbyFeature(Feature):
             ],
             "bot": bool(m.get("isBot")),
             "bot_champion_id": m.get("botChampionId") or 0,
+            "summoner_id": m.get("summonerId") or 0,
+            "may_invite": bool(m.get("allowedInviteOthers")),
         }
 
     def _custom_state(self, config: dict[str, Any]) -> dict[str, Any]:
@@ -386,6 +399,55 @@ class LobbyFeature(Feature):
             raise ActionError("Nur der Lobby-Leiter kann den Modus ändern.")
         log.info("Creating custom lobby, mode %s", mode["key"])
         await self.ctx.lcu.request("POST", LOBBY_URI, custom_lobby_body(mode["_config"], name, password))
+
+    def _other_member(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """A lobby member other than me, by summoner id; only the leader may manage members."""
+        if self._lobby is None:
+            raise ActionError("Du bist in keiner Lobby.")
+        if not self.state()["is_leader"]:
+            raise ActionError("Nur der Lobby-Leiter darf das.")
+        summoner_id = int_arg(payload, "summoner_id")
+        member = next((m for m in self._members(self._lobby) if m.get("summonerId") == summoner_id), None)
+        if member is None or member.get("isBot"):
+            raise ActionError("Diesen Spieler gibt es in der Lobby nicht.")
+        if member_key(member) == self._local_key():
+            raise ActionError("Das geht nicht mit dir selbst.")
+        return member
+
+    async def action_promote(self, payload: dict[str, Any]) -> None:
+        member = self._other_member(payload)
+        log.info("Promoting a lobby member to leader")
+        await self.ctx.lcu.request("POST", member_uri(member["summonerId"], "promote"))
+
+    async def action_kick(self, payload: dict[str, Any]) -> None:
+        member = self._other_member(payload)
+        if not self.state()["can_kick"]:
+            raise ActionError("In dieser Lobby kannst du niemanden entfernen.")
+        log.info("Kicking a lobby member")
+        await self.ctx.lcu.request("POST", member_uri(member["summonerId"], "kick"))
+
+    async def action_set_member_invite(self, payload: dict[str, Any]) -> None:
+        """Allow or forbid a member to invite others."""
+        member = self._other_member(payload)
+        allowed = payload.get("allowed")
+        if not isinstance(allowed, bool):
+            raise ActionError("Ungültiger Wert.")
+        if not self.state()["can_toggle_invite"]:
+            raise ActionError("In dieser Lobby lassen sich Einladungsrechte nicht ändern.")
+        log.info("%s invite rights for a lobby member", "Granting" if allowed else "Revoking")
+        await self.ctx.lcu.request("POST", member_uri(member["summonerId"], "grant-invite" if allowed else "revoke-invite"))
+
+    async def action_set_party_type(self, payload: dict[str, Any]) -> None:
+        """Open lobby (friends join freely) or closed lobby (invitation only)."""
+        party_type = payload.get("party_type")
+        if party_type not in PARTY_TYPES:
+            raise ActionError("Ungültige Einstellung.")
+        if self._lobby is None:
+            raise ActionError("Du bist in keiner Lobby.")
+        if not self.state()["is_leader"]:
+            raise ActionError("Nur der Lobby-Leiter darf das.")
+        log.info("Setting party type to %s", party_type)
+        await self.ctx.lcu.request("PUT", PARTY_TYPE_URI, party_type)
 
     async def action_cancel_search(self, payload: dict[str, Any]) -> None:
         if self._lobby is None:

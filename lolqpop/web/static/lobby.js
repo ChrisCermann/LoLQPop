@@ -15,7 +15,7 @@ window.lobbyUI = (() => {
   };
   const STATUS_NAMES = { chat: "Online", away: "Abwesend", dnd: "Beschäftigt", ingame: "Im Spiel", mobile: "Mobil", offline: "Offline" };
   let lobbyState = {};
-  let sheetMode = null; // "queues" | "custom" | "positions" | "friends"
+  let sheetMode = null; // "queues" | "custom" | "positions" | "friends" | "member"
   let positionSlot = 0;
 
   // --- received invitations (start screen and lobby) ---------------------------
@@ -40,6 +40,11 @@ window.lobbyUI = (() => {
   function renderLobbyTools(lobby, searching) {
     $("btn-lobby-mode").classList.toggle("hidden", !lobby.is_leader || searching);
     $("btn-invite").classList.toggle("hidden", !lobby.can_invite);
+    // open: friends may join without invitation; closed = private (custom games have their own password)
+    const party = $("btn-party-type");
+    party.classList.toggle("hidden", !lobby.is_leader || !lobby.party_type || lobby.is_custom || searching);
+    party.textContent = lobby.party_type === "closed" ? "🔒 Privat" : "🔓 Offen";
+    party.title = lobby.party_type === "closed" ? "Nur mit Einladung – antippen zum Öffnen" : "Freunde können frei beitreten – antippen für privat";
     const showPositions = lobby.show_positions && !searching;
     $("lobby-positions").classList.toggle("hidden", !showPositions);
     if (showPositions) {
@@ -105,6 +110,43 @@ window.lobbyUI = (() => {
     openSheet("custom", "Benutzerdefiniertes Spiel", html);
   }
 
+  // Leader menu for one member
+  function findMember(summonerId) {
+    const custom = lobbyState.custom;
+    const all = custom ? [...custom.teams.flat(), ...custom.spectators] : lobbyState.members || [];
+    return all.find((m) => m.summoner_id === summonerId);
+  }
+
+  function openMember(summonerId) {
+    const m = findMember(summonerId);
+    if (!m) return;
+    let html = `<button type="button" class="list-item" data-member-action="promote"><span>👑 Zum Leiter machen</span></button>`;
+    if (lobbyState.can_toggle_invite) {
+      html += m.may_invite
+        ? `<button type="button" class="list-item" data-member-action="revoke"><span>✉ Einladen nicht mehr erlauben</span></button>`
+        : `<button type="button" class="list-item" data-member-action="grant"><span>✉ Einladen erlauben</span></button>`;
+    }
+    if (lobbyState.can_kick) {
+      html += `<button type="button" class="list-item danger" data-member-action="kick"><span>✕ Aus der Lobby entfernen</span></button>`;
+    }
+    openSheet("member", m.name || "Mitspieler", `<div data-summoner="${summonerId}">${html}</div>`);
+  }
+
+  async function memberAction(summonerId, action) {
+    const m = findMember(summonerId);
+    const name = (m && m.name) || "Diesen Spieler";
+    if (action === "kick" && !window.confirm(`${name} aus der Lobby entfernen?`)) return;
+    if (action === "promote" && !window.confirm(`${name} zum Lobby-Leiter machen? Du bist danach kein Leiter mehr.`)) return;
+    closeSheet();
+    const result =
+      action === "promote"
+        ? await send("lobby", "promote", { summoner_id: summonerId })
+        : action === "kick"
+          ? await send("lobby", "kick", { summoner_id: summonerId })
+          : await send("lobby", "set_member_invite", { summoner_id: summonerId, allowed: action === "grant" });
+    if (result.ok) toast(action === "kick" ? "Spieler entfernt." : action === "promote" ? "Leitung übergeben." : "Geändert.", "info");
+  }
+
   function openPositions(slot) {
     positionSlot = slot;
     const mine = lobbyState.my_positions || ["UNSELECTED", "UNSELECTED"];
@@ -149,8 +191,15 @@ window.lobbyUI = (() => {
   $("btn-create-lobby").addEventListener("click", openQueues);
   $("btn-lobby-mode").addEventListener("click", openQueues);
   $("btn-invite").addEventListener("click", openFriends);
+  $("btn-party-type").addEventListener("click", async () => {
+    const next = lobbyState.party_type === "closed" ? "open" : "closed";
+    const result = await send("lobby", "set_party_type", { party_type: next });
+    if (result.ok) toast(next === "closed" ? "Lobby ist jetzt privat." : "Lobby ist jetzt offen.", "info");
+  });
   $("lobby-members").addEventListener("click", (ev) => {
-    if (ev.target.closest("[data-invite-slot]")) openFriends();
+    const menu = ev.target.closest("[data-member]");
+    if (menu) openMember(Number(menu.dataset.member));
+    else if (ev.target.closest("[data-invite-slot]")) openFriends();
   });
   $("btn-leave-lobby").addEventListener("click", async () => {
     const result = await send("lobby", "leave_lobby");
@@ -167,7 +216,10 @@ window.lobbyUI = (() => {
     const position = ev.target.closest("[data-position]");
     const invite = ev.target.closest("[data-invite]");
     const custom = ev.target.closest("[data-custom]");
-    if (custom) {
+    const memberBtn = ev.target.closest("[data-member-action]");
+    if (memberBtn) {
+      memberAction(Number(memberBtn.closest("[data-summoner]").dataset.summoner), memberBtn.dataset.memberAction);
+    } else if (custom) {
       openCustomForm(custom.dataset.custom);
     } else if (queue) {
       closeSheet();
@@ -223,7 +275,7 @@ window.lobbyUI = (() => {
     // creating a lobby only makes sense when there is none and no game is running
     const canCreate = !lobby.active && ["None", "Lobby", "EndOfGame", "WaitingForStats", "PreEndOfGame"].includes(flow.phase);
     $("btn-create-lobby").classList.toggle("hidden", !canCreate);
-    if (sheetMode === "positions" && !lobby.active) closeSheet();
+    if ((sheetMode === "positions" || sheetMode === "member") && !lobby.active) closeSheet();
   }
 
   return { update, renderLobbyTools };

@@ -126,6 +126,7 @@ Die Datei liegt neben der `LoLQPop.exe` bzw. im Projektordner. Nach Änderungen 
 ## Bedienung
 
 - **Lobby:** Modus, alle Mitglieder mit Icon, Riot-ID und gewünschten Positionen (👑 = Leiter), freie Plätze und offene Einladungen. Als Leiter startest du mit **„Suche starten“** die Warteschlange; während der Suche gibt es **„Suche abbrechen“**. Darunter steht der **Lobby-Chat**: Nachrichten der Gruppe lesen und schreiben, auch während der Suche.
+  - **Als Leiter:** **⋯** neben einem Mitspieler öffnet ein Menü: **Zum Leiter machen**, **Einladen erlauben/nicht mehr erlauben** und **Aus der Lobby entfernen** (beides mit Rückfrage, wo nötig; was erlaubt ist, entscheidet der Client). Der Knopf **🔓 Offen / 🔒 Privat** schaltet um, ob Freunde frei beitreten dürfen oder nur mit Einladung.
 - **★ Favoriten** (Startbildschirm und Lobby): Champions antippen, um sie zu Favoriten zu machen oder wieder zu entfernen. Favoriten stehen in der Champion-Auswahl ganz oben; gespeichert wird in der `config.toml`.
   - **Lobby erstellen** (Startbildschirm) bzw. **Modus ändern** (als Leiter): Liste der Modi, die der Client gerade anbietet, gruppiert wie im Client.
   - **Benutzerdefiniert** (unten in derselben Liste): Übungstool allein oder ein eigenes Spiel (Kluft, ARAM, Blind/Draft/Turnier) mit Name und optionalem Passwort. Die Lobby zeigt beide Teams samt Bots und freien Plätzen; der Leiter startet mit **„Spiel starten“** direkt die Champion-Auswahl.

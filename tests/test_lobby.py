@@ -46,7 +46,7 @@ async def test_state():
     assert state["active"] and state["size"] == 2 and state["queue_id"] == 420
     assert state["members"][0] == {"name": "Me#EUW", "icon": "/lol-game-data/assets/v1/profile-icons/29.jpg",
                                    "leader": True, "me": True, "positions": ["middle"],
-                                   "bot": False, "bot_champion_id": 0}
+                                   "bot": False, "bot_champion_id": 0, "summoner_id": 0, "may_invite": False}
     friend = state["members"][1]
     assert friend["name"] == "Friend#1234"  # resolved by puuid
     assert friend["positions"] == ["utility", "bottom"] and friend["me"] is False
@@ -345,3 +345,56 @@ async def test_custom_start_failure_is_reported():
 async def test_normal_lobby_has_no_custom_state():
     _, _, _, feature = await started()
     assert feature.state()["custom"] is None
+
+
+# --- leader rights -------------------------------------------------------------
+
+from lolqpop.features.lobby import PARTY_TYPE_URI, member_uri  # noqa: E402
+
+
+def rights_lobby(leader=True, kick=True, toggle=True):
+    lobby = with_friend()
+    me = dict(lobby["members"][0], summonerId=1, isLeader=leader, allowedKickOthers=kick, allowedToggleInvite=toggle)
+    friend = dict(lobby["members"][1], summonerId=2, allowedInviteOthers=False)
+    lobby.update(members=[me, friend], localMember=me, partyType="open")
+    return lobby
+
+
+async def test_rights_in_state():
+    _, _, _, feature = await started(rights_lobby())
+    state = feature.state()
+    assert state["can_kick"] and state["can_toggle_invite"] and state["party_type"] == "open"
+    assert state["members"][1]["summoner_id"] == 2 and state["members"][1]["may_invite"] is False
+
+
+async def test_promote_kick_and_invite_rights():
+    controller, lcu, _, _ = await started(rights_lobby())
+    assert (await controller.run_action("lobby", "promote", {"summoner_id": 2}))["ok"] is True
+    assert (await controller.run_action("lobby", "kick", {"summoner_id": 2}))["ok"] is True
+    assert (await controller.run_action("lobby", "set_member_invite", {"summoner_id": 2, "allowed": True}))["ok"] is True
+    assert (await controller.run_action("lobby", "set_member_invite", {"summoner_id": 2, "allowed": False}))["ok"] is True
+    assert lcu.calls_to("POST", member_uri(2, "promote")) == [None]
+    assert lcu.calls_to("POST", member_uri(2, "kick")) == [None]
+    assert lcu.calls_to("POST", member_uri(2, "grant-invite")) == [None]
+    assert lcu.calls_to("POST", member_uri(2, "revoke-invite")) == [None]
+    # not myself, not unknown players
+    assert (await controller.run_action("lobby", "kick", {"summoner_id": 1}))["ok"] is False
+    assert (await controller.run_action("lobby", "promote", {"summoner_id": 99}))["ok"] is False
+
+
+async def test_rights_need_leader_and_client_permission():
+    controller, lcu, _, _ = await started(rights_lobby(leader=False))
+    result = await controller.run_action("lobby", "kick", {"summoner_id": 2})
+    assert result == {"ok": False, "error": "Nur der Lobby-Leiter darf das."}
+    assert (await controller.run_action("lobby", "set_party_type", {"party_type": "closed"}))["ok"] is False
+    controller, lcu, _, _ = await started(rights_lobby(kick=False, toggle=False))
+    assert (await controller.run_action("lobby", "kick", {"summoner_id": 2}))["ok"] is False
+    assert (await controller.run_action("lobby", "set_member_invite", {"summoner_id": 2, "allowed": True}))["ok"] is False
+    assert [c for c in lcu.calls if c[0] == "POST"] == []
+
+
+async def test_set_party_type():
+    controller, lcu, _, _ = await started(rights_lobby())
+    assert (await controller.run_action("lobby", "set_party_type", {"party_type": "closed"}))["ok"] is True
+    assert (await controller.run_action("lobby", "set_party_type", {"party_type": "secret"}))["ok"] is False
+    assert lcu.calls_to("PUT", PARTY_TYPE_URI) == ["closed"]
