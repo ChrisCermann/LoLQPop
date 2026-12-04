@@ -131,6 +131,11 @@
         <div id="cs-time" class="cs-time">0</div>
       </div>
       <div class="timebar"><div id="cs-timebar" class="timebar-fill"></div></div>
+      <!-- compact teams, always visible on the pick tab -->
+      <div id="team-strip" class="team-strip">
+        <div class="strip-row"><span class="strip-label ally">Team</span><div id="strip-ally" class="strip-slots"></div><div id="strip-bans-ally" class="strip-bans"></div></div>
+        <div id="strip-enemy-row" class="strip-row"><span class="strip-label enemy">Gegner</span><div id="strip-enemy" class="strip-slots"></div><div id="strip-bans-enemy" class="strip-bans"></div></div>
+      </div>
       <nav class="tabs" role="tablist">
         <button class="tab active" type="button" data-tab="pick">Auswahl</button>
         <button class="tab" type="button" data-tab="teams">Teams</button>
@@ -141,15 +146,6 @@
     </div>
 
     <div id="tab-pick" class="tab-panel">
-    <div class="teams">
-      <div id="team-ally" class="team"></div>
-      <div id="team-enemy" class="team enemy"></div>
-    </div>
-    <div class="bans">
-      <div id="bans-ally" class="ban-row"></div>
-      <div class="ban-label">Banns</div>
-      <div id="bans-enemy" class="ban-row right"></div>
-    </div>
 
     <!-- ARAM: Mayhem start: a few offered champions -->
     <div id="offers" class="offers hidden">

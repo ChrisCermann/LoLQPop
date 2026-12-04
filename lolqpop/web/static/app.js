@@ -257,15 +257,22 @@ function renderReady(rc) {
         : "";
 }
 
-function slotHtml(p) {
-  const champ = p.champion_id ? app.champsById.get(p.champion_id) : null;
-  const img = p.champion_id
-    ? `<img class="${p.intent ? "intent" : ""}" src="${champIcon(p.champion_id)}" alt="">`
-    : `<div class="empty"></div>`;
+// Compact teams in the sticky header of the pick tab
+function stripSlot(p) {
   const pos = POSITIONS[p.position] || "";
-  const name = p.is_me ? "Du" : champ ? champ.name : p.name || "";
-  return `<div class="slot${p.acting ? " acting" : ""}${p.is_me ? " me" : ""}">${img}
-    <div class="meta"><span class="pos">${pos}</span><span class="nm">${escapeHtml(name)}</span></div></div>`;
+  const img = p.champion_id ? `<img src="${champIcon(p.champion_id)}" alt="">` : "";
+  const cls = ["ss", p.acting && "acting", p.is_me && "me", p.locked && "locked", p.intent && "intent"].filter(Boolean).join(" ");
+  return `<div class="${cls}" title="${escapeHtml(p.name || "")}">${img}<span>${p.is_me ? "Du" : escapeHtml(pos)}</span></div>`;
+}
+
+function renderTeamStrip(cs) {
+  setHtml($("strip-ally"), cs.my_team.map(stripSlot).join(""));
+  setHtml($("strip-enemy"), cs.their_team.map(stripSlot).join(""));
+  const bans = (ids) => ids.map((id) => `<img src="${champIcon(id)}" alt="">`).join("");
+  setHtml($("strip-bans-ally"), bans(cs.bans.ally));
+  setHtml($("strip-bans-enemy"), bans(cs.bans.enemy));
+  $("strip-enemy-row").classList.toggle("hidden", !cs.their_team.length); // ARAM: no enemy info
+  $("team-strip").classList.toggle("hidden", app.tab !== "pick");
 }
 
 // --- lobby ---------------------------------------------------------------------
@@ -412,10 +419,7 @@ function renderChamp(cs) {
   document.querySelector(".cs-head").classList.toggle("my-ban", myBan);
   $("ban-banner").classList.toggle("hidden", !myBan);
 
-  setHtml($("team-ally"), cs.my_team.map(slotHtml).join(""));
-  setHtml($("team-enemy"), cs.their_team.map(slotHtml).join(""));
-  setHtml($("bans-ally"), cs.bans.ally.map((id) => `<img src="${champIcon(id)}" alt="">`).join(""));
-  setHtml($("bans-enemy"), cs.bans.enemy.map((id) => `<img src="${champIcon(id)}" alt="">`).join(""));
+  renderTeamStrip(cs);
   renderOverview(cs);
 
   // Selection: reset the local choice when the action changes, otherwise follow the server
@@ -441,7 +445,7 @@ function renderChamp(cs) {
   $("picker").classList.toggle("hidden", !canChoose || offers.length > 0);
   renderOffers(offers, canChoose);
   renderBench(cs);
-  document.querySelector(".bans").classList.toggle("hidden", !!bench || !!startChoice);
+
   const hint = $("grid-hint");
   hint.classList.toggle("hidden", canChoose || bench);
   hint.textContent = me.locked

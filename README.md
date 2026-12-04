@@ -134,7 +134,7 @@ Die Datei liegt neben der `LoLQPop.exe` bzw. im Projektordner. Nach Änderungen 
 - **Auto-Accept:** Schalter auf dem Startbildschirm und in der Lobby der App, außerdem im Tray-Menü. Ist er an, nimmt LoLQPop Matches nach `auto_accept_delay` Sekunden selbst an. Die Einstellung wird in der `config.toml` gespeichert. Wird er während eines Ready-Checks eingeschaltet, wird dieser auch gleich angenommen.
 - **Ready-Check:** großer grüner Button „Annehmen“, darunter „Ablehnen“. Der Ring zeigt die verbleibende Zeit.
 - **Champion-Auswahl:**
-  - Oben stehen Phase, wer gerade dran ist, und der Timer; darunter beide Teams (dein Slot ist hervorgehoben, wer gerade wählt, hat einen goldenen Rahmen) und die Banns.
+  - Oben stehen Phase, wer gerade dran ist, und der Timer. Im Reiter „Auswahl“ bleibt darunter eine kompakte Team-Leiste immer sichtbar: dein Team und die Gegner als kleine Icons (du blau umrandet, wer gerade wählt, golden) mit den Banns daneben.
   - **Antippen = hovern**, also auswählen, ohne festzulegen. Bevor du dran bist (auch in der Planungsphase direkt nach dem Laden), setzt das deine Pick-Absicht. Bannen geht erst, wenn die Bann-Phase beginnt.
   - **„Lock-in“** bzw. **„Bannen“** unten rechts legt fest.
   - **✕ unten links** verlässt die Champion-Auswahl (nach Rückfrage). In Warteschlangen ist das ein Dodge mit Queue-Sperre und in Ranked LP-Verlust.
