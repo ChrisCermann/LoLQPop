@@ -44,7 +44,7 @@ PUBLIC_PATHS = {"/login", "/pair", "/pair/autostart"}
 
 
 def create_app(
-    controller: Controller, start_controller: bool = True, pairing: PairingInfo | None = None
+    controller: Controller, start_controller: bool = True, pairing: PairingInfo | None = None, ca_file: Path | None = None
 ) -> FastAPI:
     config = controller.config
     token = config.server.token
@@ -163,6 +163,30 @@ def create_app(
             ],
         }
         return Response(json.dumps(data), media_type="application/manifest+json", headers={"Cache-Control": "no-cache"})
+
+    @app.get("/secure")
+    async def secure_app():
+        """Jump to the HTTPS address of the app, logged in (only reachable with a valid login)."""
+        push = controller.features.get("push")
+        https_url = getattr(push, "https_url", "")
+        if not https_url:
+            return JSONResponse({"error": "HTTPS ist nicht aktiv."}, status_code=404)
+        return RedirectResponse(f"{https_url}/?token={token}", status_code=303)
+
+    @app.get("/ca.cer")
+    async def ca_certificate():
+        """LoLQPop's own CA for the phone (needed once for the HTTPS app and push). Only the public certificate."""
+        if ca_file is None or not ca_file.exists():
+            return JSONResponse({"error": "Kein Zertifikat vorhanden."}, status_code=404)
+        from cryptography import x509
+        from cryptography.hazmat.primitives import serialization
+
+        der = x509.load_pem_x509_certificate(ca_file.read_bytes()).public_bytes(serialization.Encoding.DER)
+        return Response(
+            der,
+            media_type="application/x-x509-ca-cert",
+            headers={"Content-Disposition": 'attachment; filename="LoLQPop-Zertifikat.cer"', "Cache-Control": "no-store"},
+        )
 
     @app.get("/api/state")
     async def state():

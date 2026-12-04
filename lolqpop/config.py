@@ -41,6 +41,14 @@ class NtfyConfig:
 
 
 @dataclass
+class PushConfig:
+    # browser push to the phone (needs the HTTPS app); ntfy works independently
+    enabled: bool = True
+    # second port with HTTPS for the phone app; 0 = no HTTPS (then no browser push)
+    https_port: int = 8767
+
+
+@dataclass
 class ReadyCheckConfig:
     auto_accept: bool = False
     auto_accept_delay: float = 2.0
@@ -76,6 +84,7 @@ class LcuConfig:
 class Config:
     server: ServerConfig = field(default_factory=ServerConfig)
     ntfy: NtfyConfig = field(default_factory=NtfyConfig)
+    push: PushConfig = field(default_factory=PushConfig)
     ready_check: ReadyCheckConfig = field(default_factory=ReadyCheckConfig)
     champ_select: ChampSelectConfig = field(default_factory=ChampSelectConfig)
     lobby: LobbyConfig = field(default_factory=LobbyConfig)
@@ -89,6 +98,7 @@ class Config:
 _SECTIONS = {
     "server": ServerConfig,
     "ntfy": NtfyConfig,
+    "push": PushConfig,
     "ready_check": ReadyCheckConfig,
     "champ_select": ChampSelectConfig,
     "lobby": LobbyConfig,
@@ -136,6 +146,8 @@ def parse_config(data: dict[str, Any]) -> Config:
     config = Config(**parsed)
     if not 1 <= config.server.port <= 65535:
         raise ConfigError("[server] port muss zwischen 1 und 65535 liegen.")
+    if not 0 <= config.push.https_port <= 65535 or config.push.https_port == config.server.port:
+        raise ConfigError("[push] https_port muss zwischen 0 und 65535 liegen und sich von [server] port unterscheiden.")
     if config.ready_check.auto_accept_delay < 0:
         raise ConfigError("[ready_check] auto_accept_delay darf nicht negativ sein.")
     if config.server.public_url.endswith("/"):

@@ -44,6 +44,7 @@
     <button id="btn-create-lobby" class="btn btn-accept idle-main-btn" type="button">Lobby erstellen</button>
     <button id="btn-open-runes" class="btn btn-secondary idle-btn" type="button">Runen bearbeiten</button>
     <button id="btn-open-favs" class="btn btn-secondary idle-btn open-favs" type="button">★ Favoriten</button>
+    <button class="btn btn-secondary idle-btn open-push" type="button">🔔 Benachrichtigungen</button>
     <label class="toggle-row">
       <span class="toggle-text"><b>Auto-Accept</b><span class="muted small">Matches automatisch annehmen</span></span>
       <input type="checkbox" class="auto-accept-toggle">
@@ -102,7 +103,50 @@
     <button id="btn-search-cancel" class="btn btn-decline lobby-btn hidden" type="button">Suche abbrechen</button>
     <button id="btn-lobby-runes" class="btn btn-secondary lobby-btn" type="button">Runen bearbeiten</button>
     <button class="btn btn-secondary lobby-btn open-favs" type="button">★ Favoriten</button>
+    <button class="btn btn-secondary lobby-btn open-push" type="button">🔔 Benachrichtigungen</button>
     <button id="btn-leave-lobby" class="btn btn-leave-lobby lobby-btn" type="button">Lobby verlassen</button>
+  </section>
+
+  <!-- Browser push: certificate, HTTPS app on the home screen, subscribe -->
+  <section id="view-push" class="view hidden">
+    <div class="view-head">
+      <button id="btn-push-back" class="back-btn" type="button">‹ Zurück</button>
+      <h2>Benachrichtigungen</h2>
+    </div>
+    <p class="muted small">Push-Nachrichten bei Queue-Pop, wenn jemand deiner Lobby beitritt, bei Einladungen und mit dem Ergebnis – auch bei gesperrtem Handy.</p>
+
+    <div id="push-unavailable" class="push-card hidden">
+      <p>Push ist auf dem PC nicht aktiv. In der <code>config.toml</code> unter <code>[push]</code> muss <code>https_port</code> gesetzt sein; Details stehen im Log.</p>
+    </div>
+
+    <!-- on http: install the certificate, then open the secure app -->
+    <div id="push-setup" class="push-card hidden">
+      <p id="push-safari" class="push-warn hidden">Diese Schritte gehen nur in <b>Safari</b>, nicht in der App vom Home-Bildschirm: Scanne dafür den QR-Code am PC (Tray-Symbol → QR-Code) mit der Kamera und öffne den Link in Safari.</p>
+      <ol class="push-steps">
+        <li><b>Zertifikat laden</b> (einmal pro Handy):<br>
+          <a class="btn btn-secondary push-btn" href="/ca.cer">Zertifikat herunterladen</a>
+          <span class="muted small">„Zulassen“ tippen. Es gilt nur für Adressen im Heimnetz, nicht für andere Webseiten.</span></li>
+        <li><b>Installieren:</b> Einstellungen → Allgemein → VPN und Geräteverwaltung → „LoLQPop CA …“ → Installieren.</li>
+        <li><b>Vertrauen:</b> Einstellungen → Allgemein → Info → Zertifikatsvertrauenseinstellungen → „LoLQPop CA …“ einschalten.</li>
+        <li><b>Sichere App öffnen:</b><br><a class="btn btn-accept push-btn" href="/secure">Sichere App öffnen</a></li>
+        <li>Dort <b>Teilen → Zum Home-Bildschirm</b> und LoLQPop ab jetzt über das neue Symbol öffnen. Das alte Symbol kannst du löschen.</li>
+      </ol>
+    </div>
+
+    <!-- on https in Safari: add to the home screen first (iOS) -->
+    <div id="push-homescreen" class="push-card hidden">
+      <p>✓ Die sichere Verbindung klappt.</p>
+      <p>Jetzt <b>Teilen → Zum Home-Bildschirm</b> und LoLQPop über das neue Symbol öffnen. Nur dort erlaubt das iPhone Benachrichtigungen.</p>
+    </div>
+
+    <!-- installed https app: subscribe -->
+    <div id="push-ready" class="push-card hidden">
+      <p id="push-status" class="push-status"></p>
+      <button id="btn-push-on" class="btn btn-accept push-btn" type="button">Benachrichtigungen aktivieren</button>
+      <button id="btn-push-test" class="btn btn-secondary push-btn hidden" type="button">Test senden</button>
+      <button id="btn-push-off" class="btn btn-leave-lobby push-btn hidden" type="button">Auf diesem Handy ausschalten</button>
+    </div>
+    <p id="push-devices" class="muted small"></p>
   </section>
 
   <!-- Favorite champions: shown first in champ select -->
@@ -307,5 +351,6 @@
   <script src="/static/runes.js"></script>
   <script src="/static/lobby.js"></script>
   <script src="/static/favorites.js"></script>
+  <script src="/static/push.js"></script>
 </body>
 </html>

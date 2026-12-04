@@ -18,11 +18,11 @@ import uvicorn
 
 from . import __version__
 from .autostart import Autostart
-from .config import CONFIG_PATH, FROZEN, Config, ConfigError, ensure_config_file, load_config
+from .config import APP_DIR, CONFIG_PATH, FROZEN, Config, ConfigError, ensure_config_file, load_config
 from .controller import Controller
 from .features import FEATURES
 from .lcu import EventBus, LcuConnection
-from .notify import NtfyNotifier
+from .notify import MultiNotifier, NtfyNotifier, WebPush, WebPushNotifier
 from .runtime import LOG_PATH, ServerThread, SingleInstance, message_box, port_available, setup_logging
 from .updater import Updater
 from .web import create_app
@@ -31,6 +31,8 @@ from .web.pair import PairingInfo
 log = logging.getLogger("lolqpop")
 
 REPO_URL = "https://github.com/ChrisCermann/LoLQPop"
+# own CA, server certificate, VAPID key and push subscriptions (stay on this PC)
+HTTPS_DIR = APP_DIR / "https"
 
 
 def detect_lan_ip() -> str:
@@ -51,10 +53,16 @@ def print_qr(data: str) -> None:
     print(out.getvalue())
 
 
-def build_controller(config: Config, click_url: str) -> Controller:
+def build_controller(config: Config, click_url: str, push_url: str = "") -> Controller:
     bus = EventBus()
     lcu = LcuConnection(config.lcu.lockfile, bus)
-    controller = Controller(config, lcu, bus, NtfyNotifier(config.ntfy, click_url))
+    notifiers: list = [NtfyNotifier(config.ntfy, click_url)]
+    if push_url:
+        try:
+            notifiers.append(WebPushNotifier(WebPush(HTTPS_DIR, push_url + "/"), config.push.enabled))
+        except (OSError, ValueError) as exc:
+            log.warning("Web push not available: %s", exc)
+    controller = Controller(config, lcu, bus, MultiNotifier(*notifiers))
     for feature_cls in FEATURES:
         controller.add_feature(feature_cls)
     return controller
@@ -64,6 +72,33 @@ def app_urls(config: Config) -> tuple[str, str]:
     """(base URL for the phone, login URL with token)."""
     base_url = config.server.public_url or f"http://{detect_lan_ip()}:{config.server.port}"
     return base_url, f"{base_url}/?token={config.server.token}"
+
+
+def prepare_https(config: Config) -> tuple[str, tuple[str, str] | None]:
+    """(HTTPS address for the phone, (cert, key) files) or ("", None) when off or impossible."""
+    port = config.push.https_port
+    if not port:
+        return "", None
+    if not port_available(config.server.host, port):
+        log.warning("HTTPS port %s is in use, browser push is off", port)
+        return "", None
+    try:
+        from .https import ensure_server_cert, local_addresses  # needs cryptography
+
+        lan_ip = detect_lan_ip()
+        files = ensure_server_cert(HTTPS_DIR, local_addresses([lan_ip]))
+    except Exception:
+        log.exception("Could not prepare HTTPS, browser push is off")
+        return "", None
+    return f"https://{lan_ip}:{port}", (str(files.cert), str(files.key))
+
+
+def start_https(app, config: Config, tls: tuple[str, str]) -> ServerThread | None:
+    server = ServerThread(app, config.server.host, config.push.https_port, tls=tls, lifespan=False)
+    if server.start():
+        return server
+    log.warning("HTTPS server did not start, browser push is off")
+    return None
 
 
 def pairing_info(config: Config, login_url: str, autostart: Autostart) -> PairingInfo:
@@ -99,13 +134,16 @@ def run_background() -> int:
         return 1
 
     base_url, login_url = app_urls(config)
-    controller = build_controller(config, base_url + "/")
+    https_url, tls = prepare_https(config)
+    controller = build_controller(config, base_url + "/", https_url)
     autostart = Autostart()
-    app = create_app(controller, pairing=pairing_info(config, login_url, autostart))
+    app = create_app(controller, pairing=pairing_info(config, login_url, autostart), ca_file=HTTPS_DIR / "ca.pem")
     server = ServerThread(app, config.server.host, port)
     if not server.start():
         message_box(f"Der Server konnte nicht starten. Details in:\n{LOG_PATH}", error=True)
         return 1
+    if tls and start_https(app, config, tls):
+        controller.features["push"].https_url = https_url
 
     log.info("LoLQPop %s running in background, web app at %s", __version__, base_url)
     if created:
@@ -150,8 +188,12 @@ def run_console() -> int:
     print(f"Handy erreicht den PC nicht? Firewall-Freigabe siehe Anleitung: {REPO_URL}")
     print("Beenden: Fenster schließen oder Strg+C.\n")
 
-    controller = build_controller(config, base_url + "/")
-    app = create_app(controller, pairing=pairing_info(config, login_url, Autostart()))
+    https_url, tls = prepare_https(config)
+    controller = build_controller(config, base_url + "/", https_url)
+    app = create_app(controller, pairing=pairing_info(config, login_url, Autostart()), ca_file=HTTPS_DIR / "ca.pem")
+    if tls and start_https(app, config, tls):
+        controller.features["push"].https_url = https_url
+        print(f"HTTPS (für Browser-Push): {https_url}")
     uvicorn.run(app, host=config.server.host, port=port, log_config=None, log_level="warning")
     return 0
 

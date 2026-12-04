@@ -6,3 +6,4 @@ psutil>=5.9
 qrcode>=7.4
 pystray>=0.19
 Pillow>=10.0
+cryptography>=42

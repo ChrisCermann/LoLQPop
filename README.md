@@ -79,7 +79,13 @@ Beim ersten Start fragt Windows eventuell, ob LoLQPop (bzw. Python) im Netzwerk 
 Kommt keine Abfrage und das Handy erreicht den PC trotzdem nicht, kannst du die Regel selbst anlegen. Dazu **PowerShell als Administrator** öffnen. Die Regel gilt nur für dein lokales Netz und nur für private Netzwerkprofile:
 
 ```powershell
-New-NetFirewallRule -DisplayName "LoLQPop" -Direction Inbound -Protocol TCP -LocalPort 8765 -Action Allow -Profile Private -RemoteAddress LocalSubnet
+New-NetFirewallRule -DisplayName "LoLQPop" -Direction Inbound -Protocol TCP -LocalPort 8765,8767 -Action Allow -Profile Private -RemoteAddress LocalSubnet
+```
+
+Port 8767 ist die HTTPS-Adresse für Browser-Push. Hast du die Regel schon früher nur für 8765 angelegt, ergänze den Port so:
+
+```powershell
+Set-NetFirewallRule -DisplayName "LoLQPop" -LocalPort 8765,8767
 ```
 
 Wieder entfernen:
@@ -89,6 +95,29 @@ Remove-NetFirewallRule -DisplayName "LoLQPop"
 ```
 
 Wichtig: Dein WLAN muss in Windows als **privates Netzwerk** eingestuft sein (Einstellungen → Netzwerk und Internet → WLAN → Netzwerkprofil).
+
+## Push-Nachrichten ohne Extra-App (Browser-Push, iPhone)
+
+Die Handy-App selbst kann Benachrichtigungen schicken: bei Queue-Pop, wenn jemand deiner Lobby beitritt, bei Einladungen und mit dem Ergebnis. Browser erlauben das nur über **HTTPS**. Dafür erzeugt LoLQPop beim Start ein eigenes Zertifikat und stellt die App zusätzlich unter `https://<PC-IP>:8767` bereit.
+
+Einrichtung in der App unter **🔔 Benachrichtigungen** (Startbildschirm oder Lobby). Einmal pro Handy, in **Safari**:
+
+1. **Zertifikat herunterladen** und „Zulassen“ tippen.
+2. Einstellungen → Allgemein → **VPN und Geräteverwaltung** → „LoLQPop CA …“ → Installieren.
+3. Einstellungen → Allgemein → Info → **Zertifikatsvertrauenseinstellungen** → „LoLQPop CA …“ einschalten.
+4. **Sichere App öffnen**, dann Teilen → **Zum Home-Bildschirm**. Ab jetzt LoLQPop über dieses Symbol öffnen.
+5. In dieser App unter 🔔 **Benachrichtigungen aktivieren** und erlauben. Mit **Test senden** prüfen.
+
+Voraussetzungen: iOS 16.4 oder neuer, LoLQPop vom Home-Bildschirm geöffnet (nicht in Safari), der PC braucht Internet (die Nachricht geht über Apples Push-Dienst).
+
+Zur Sicherheit:
+
+- Das Zertifikat gilt **nur für Adressen im Heimnetz** (private IP-Bereiche, `localhost`, `*.local`). Für echte Webseiten kann es nichts ausstellen, das erzwingen die Namensbeschränkungen im Zertifikat selbst.
+- Der private Schlüssel bleibt im Ordner `https` neben der `config.toml`. Teile diesen Ordner nicht.
+- Entfernen: Auf dem iPhone unter VPN und Geräteverwaltung das Profil löschen. Am PC den Ordner `https` löschen, dann erzeugt LoLQPop ein neues Zertifikat.
+- Ausschalten: In der `config.toml` unter `[push]` `https_port = 0` setzen.
+
+Wechselt die IP-Adresse des PCs, erneuert LoLQPop das Server-Zertifikat beim nächsten Start selbst. Das installierte Zertifikat auf dem Handy bleibt gültig.
 
 ## Push-Nachrichten mit ntfy einrichten
 
@@ -111,6 +140,8 @@ Hinweise:
 | `[server]` | `port` | Port der Web-App (Standard `8765`) |
 | | `token` | Geheimer Zugangs-Token. Auf `""` setzen, dann wird beim Start ein neuer erzeugt (alle Handys müssen sich neu anmelden). |
 | | `public_url` | Adresse für den Link in der Push-Nachricht, z. B. Tailscale-Adresse. Leer = WLAN-IP des PCs. |
+| `[push]` | `enabled` | Browser-Push an die eingerichteten Handys senden (`true`/`false`) |
+| | `https_port` | Port der HTTPS-Adresse für Browser-Push (Standard `8767`, `0` = aus) |
 | `[ntfy]` | `enabled`, `server`, `topic` | Push-Nachrichten an/aus, Server, Topic |
 | `[ready_check]` | `auto_accept` | `true` = Matches automatisch annehmen |
 | | `auto_accept_delay` | Sekunden bis zum automatischen Annehmen |

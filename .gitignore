@@ -14,3 +14,7 @@ dist/
 lolqpop.log*
 champselect-*.json
 endofgame-last.json
+
+# Own CA, server certificate, VAPID key and push subscriptions (private keys!)
+https/
+tools/.demo-https/

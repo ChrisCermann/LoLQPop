@@ -18,6 +18,13 @@ server = "https://ntfy.sh"
 # Anyone who knows the topic can read it, so keep it hard to guess.
 topic = ""
 
+[push]
+# Browser push to the phone (iPhone: LoLQPop installed on the home screen).
+# Needs the HTTPS address of the app; set it up in the app under "Benachrichtigungen".
+enabled = true
+# Port for HTTPS (own certificate, installed once on the phone). 0 = off.
+https_port = 8767
+
 [ready_check]
 # Accept matches automatically, without touching the phone.
 auto_accept = false

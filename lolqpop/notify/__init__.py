@@ -1,5 +1,6 @@
-"""Push notifications to the phone."""
+"""Push notifications to the phone (ntfy and web push)."""
 
-from .ntfy import Notifier, NtfyNotifier
+from .ntfy import EventNotifier, MultiNotifier, Notifier, NtfyNotifier
+from .webpush import WebPush, WebPushNotifier
 
-__all__ = ["Notifier", "NtfyNotifier"]
+__all__ = ["EventNotifier", "MultiNotifier", "Notifier", "NtfyNotifier", "WebPush", "WebPushNotifier"]

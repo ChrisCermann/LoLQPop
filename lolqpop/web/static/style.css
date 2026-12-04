@@ -150,6 +150,13 @@ button { font: inherit; color: inherit; cursor: pointer; }
 }
 .champ-btn span { font-size: 11px; color: var(--muted); max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .champ-btn.fav img { border-color: rgba(200, 155, 60, .35); }
+/* push setup page */
+.push-card { background: var(--panel); border-radius: 14px; padding: 12px 14px; margin: 10px 0; }
+.push-card p { margin: 0 0 8px; }
+.push-steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 12px; }
+.push-btn { display: block; text-align: center; text-decoration: none; margin: 8px 0 4px; font-size: 17px; min-height: 0; padding: 12px 14px; }
+.push-status { font-weight: 700; }
+.push-warn { background: #3a2a10; border: 1px solid var(--gold); border-radius: 10px; padding: 8px 10px; }
 /* favorites page */
 #view-favs .grid { padding: 0; }
 #view-favs .search-row { padding: 4px 0 8px; }

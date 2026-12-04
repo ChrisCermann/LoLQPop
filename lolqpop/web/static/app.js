@@ -185,6 +185,14 @@ function render() {
     return;
   }
 
+  // push setup works without the League client; a match or champ select still comes first
+  const busyGame = (s.features.ready_check || {}).active || (s.features.champ_select || {}).active;
+  if (app.pushOpen && !busyGame) {
+    show("view-push");
+    window.pushUI && pushUI.renderPush();
+    return;
+  }
+
   const conn = s.connection.status;
   if (conn !== "connected") {
     dot.className = "dot wait";
@@ -412,6 +420,7 @@ function renderOverview(cs) {
 function startChampSelect() {
   app.runesOpen = false;
   app.favsOpen = false;
+  app.pushOpen = false;
   app.chatSeen = new Set();
   if (window.runesUI) runesUI.closeEditor();
   if (app.tab !== "pick") setTab("pick", false);

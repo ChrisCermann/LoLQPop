@@ -75,9 +75,13 @@ def port_available(host: str, port: int) -> bool:
 class ServerThread:
     """Runs uvicorn in a background thread so the tray icon can own the main thread."""
 
-    def __init__(self, app, host: str, port: int) -> None:
-        # log_config=None: use our logging setup, uvicorn's default needs a console
-        config = uvicorn.Config(app, host=host, port=port, log_config=None, log_level="warning")
+    def __init__(self, app, host: str, port: int, tls: tuple[str, str] | None = None, lifespan: bool = True) -> None:
+        # log_config=None: use our logging setup, uvicorn's default needs a console.
+        # A second server for the same app (HTTPS) runs without lifespan: the controller runs only once.
+        extra = {"ssl_certfile": tls[0], "ssl_keyfile": tls[1]} if tls else {}
+        config = uvicorn.Config(
+            app, host=host, port=port, log_config=None, log_level="warning", lifespan="on" if lifespan else "off", **extra
+        )
         self.server = uvicorn.Server(config)
         self.thread = threading.Thread(target=self.server.run, name="uvicorn", daemon=True)
 

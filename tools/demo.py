@@ -30,9 +30,13 @@ from lolqpop.config import ConfigError, ensure_config_file, load_config  # noqa:
 from lolqpop.controller import Controller  # noqa: E402
 from lolqpop.features import FEATURES  # noqa: E402
 from lolqpop.lcu import ConnectionStatus, EventBus, LcuError, LcuEvent, find_credentials  # noqa: E402
+from lolqpop.https import ensure_server_cert  # noqa: E402
+from lolqpop.notify import MultiNotifier, WebPush, WebPushNotifier  # noqa: E402
 from lolqpop.web import create_app  # noqa: E402
 
 DEMO_PORT = 8766
+DEMO_HTTPS_PORT = 8768
+ROOT = Path(__file__).resolve().parent.parent
 
 FALLBACK_CHAMPS = [
     {"id": 103, "name": "Ahri", "alias": "Ahri"},
@@ -775,17 +779,27 @@ async def main() -> None:
         async def game_result(self, text: tuple[str, str]) -> None:
             print(f"(Demo) Push: {text[0]} {text[1]}")
 
+    # HTTPS for the push setup, with its own CA in a demo folder (never the real one)
+    https_dir = ROOT / "tools" / ".demo-https"
+    https_url = f"https://127.0.0.1:{DEMO_HTTPS_PORT}"
+    tls = ensure_server_cert(https_dir, ["127.0.0.1"])
+    push = WebPush(https_dir, https_url + "/")
+
     lcu = DemoLcu(bus, assets, champs, spells)
-    controller = Controller(config, lcu, bus, _Notifier())
+    controller = Controller(config, lcu, bus, MultiNotifier(_Notifier(), WebPushNotifier(push)))
     for cls in FEATURES:
         controller.add_feature(cls)
+    controller.features["push"].https_url = https_url
     await controller.on_status(ConnectionStatus.CONNECTED)
 
     url = f"http://127.0.0.1:{config.server.port}/?token={config.server.token}"
-    print(f"\nDemo läuft: {url}\nIn der Lobby auf „Suche starten“ tippen. Beenden mit Strg+C.\n")
-    server = uvicorn.Server(uvicorn.Config(create_app(controller, start_controller=False), host="127.0.0.1",
-                                           port=config.server.port, log_level="warning"))
-    await asyncio.gather(server.serve(), lcu.run())
+    print(f"\nDemo läuft: {url}\nHTTPS (Push-Einrichtung): {https_url}  CA: {tls.ca_cert}")
+    print("In der Lobby auf „Suche starten“ tippen. Beenden mit Strg+C.\n")
+    app = create_app(controller, start_controller=False, ca_file=tls.ca_cert)
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=config.server.port, log_level="warning"))
+    https_server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=DEMO_HTTPS_PORT, log_level="warning",
+                                                 lifespan="off", ssl_certfile=str(tls.cert), ssl_keyfile=str(tls.key)))
+    await asyncio.gather(server.serve(), https_server.serve(), lcu.run())
 
 
 if __name__ == "__main__":
