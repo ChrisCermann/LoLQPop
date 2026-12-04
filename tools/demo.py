@@ -254,8 +254,24 @@ class DemoLcu:
         import random
 
         if self.aram:
-            self.start_turn(60)
-            for _ in range(120):
+            self.start_turn(20)
+            for _ in range(40):  # start choice: up to 20 s, then champions are assigned
+                await asyncio.sleep(0.5)
+                if not self.session or self.session["actions"][0][2]["completed"]:
+                    break
+                await self.push_session()
+            if self.session:
+                for a in self.session["actions"][0]:
+                    if not a["completed"]:
+                        pool = self.session["suggestions"] if a["actorCellId"] == 2 else self.available()
+                        a["championId"] = a["championId"] or random.choice(pool)
+                        a["completed"], a["isInProgress"] = True, False
+                        self.sync_team(a)
+                rest = [c for c in self.available() if c not in self.session["suggestions"]]
+                self.session["benchChampions"] = [{"championId": c, "isPriority": False} for c in random.sample(rest, 3)]
+                self.session["timer"]["phase"] = "FINALIZATION"
+            self.start_turn(45)
+            for _ in range(90):
                 if not self.session:
                     break
                 await asyncio.sleep(0.5)
@@ -336,6 +352,8 @@ class DemoLcu:
         if not self.session:
             raise LcuError("No active delegate", 404)
         if path.endswith("/pickable-champion-ids") or path.endswith("/bannable-champion-ids"):
+            if self.session.get("suggestions") and self.current_group():
+                return self.session["suggestions"]
             return self.available()
         if path == "/lol-champ-select/v1/session":
             return self.session
@@ -419,12 +437,14 @@ def make_lobby() -> dict[str, Any]:
 def make_aram_session(champ_ids: list[int]) -> dict[str, Any]:
     import random
 
-    picks = random.sample(champ_ids, 10)
+    # like ARAM: Mayhem: first everyone picks one of a few suggestions at the same time
     session = make_session(champ_ids)
-    session.update(benchEnabled=True, allowRerolling=True, actions=[],
-                   benchChampions=[{"championId": c, "isPriority": False} for c in picks[5:8]])
-    for p, champ in zip(session["myTeam"], picks):
-        p.update(championId=champ, assignedPosition="", selectedSkinId=champ * 1000)
+    actions = [{"id": cell, "actorCellId": cell, "championId": 0, "completed": False, "isAllyAction": True,
+                "isInProgress": True, "type": "pick"} for cell in range(5)]
+    session.update(benchEnabled=True, allowRerolling=True, allowSubsetChampionPicks=True, actions=[actions],
+                   benchChampions=[], suggestions=random.sample(champ_ids, 3))
+    for p in session["myTeam"]:
+        p.update(assignedPosition="")
     session["theirTeam"] = []
     return session
 

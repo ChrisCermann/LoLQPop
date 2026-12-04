@@ -51,6 +51,28 @@ def is_bench_mode(session: dict[str, Any]) -> bool:
     return bool(session.get("benchEnabled"))
 
 
+def _raw_actions(session: dict[str, Any]) -> list[dict[str, Any]]:
+    return [a for group in session.get("actions") or [] for a in group if isinstance(a, dict)]
+
+
+def my_open_pick(session: dict[str, Any]) -> dict[str, Any] | None:
+    """My pick that is not completed yet (also in bench modes, e.g. the start choice in ARAM: Mayhem)."""
+    local = session.get("localPlayerCellId")
+    for a in _raw_actions(session):
+        if a.get("actorCellId") == local and a.get("type") == "pick" and not a.get("completed"):
+            return a
+    return None
+
+
+def in_bench_phase(session: dict[str, Any]) -> bool:
+    """Bench mode and my champion is assigned: swap from the bench or reroll.
+
+    ARAM: Mayhem starts with a normal pick from a few suggested champions;
+    until that pick is done, the session is handled like a normal pick.
+    """
+    return is_bench_mode(session) and my_open_pick(session) is None
+
+
 def bench_champions(session: dict[str, Any]) -> list[int]:
     ids = []
     for entry in session.get("benchChampions") or []:
@@ -62,12 +84,21 @@ def bench_champions(session: dict[str, Any]) -> list[int]:
     return ids
 
 
+# Session fields with chat credentials: never written to debug files
+SECRET_SESSION_KEYS = {"chatDetails"}
+
+
+def sanitize_session(session: Any) -> Any:
+    if not isinstance(session, dict):
+        return session
+    return {k: v for k, v in session.items() if k not in SECRET_SESSION_KEYS}
+
+
 def flatten_actions(session: dict[str, Any]) -> list[dict[str, Any]]:
-    # In bench modes there is nothing to pick or lock: ignore whatever actions the client lists,
-    # otherwise a tap in the grid would "hover" a champion that is not really mine.
-    if is_bench_mode(session):
+    # Once my champion is assigned in a bench mode there is nothing left to pick or lock
+    if in_bench_phase(session):
         return []
-    return [a for group in session.get("actions") or [] for a in group if isinstance(a, dict)]
+    return _raw_actions(session)
 
 
 def my_current_action(session: dict[str, Any]) -> dict[str, Any] | None:
@@ -160,7 +191,7 @@ def build_view(session: dict[str, Any]) -> dict[str, Any]:
     in_progress = [a for a in actions if a.get("isInProgress") and not a.get("completed")]
     acting_cells = {a.get("actorCellId") for a in in_progress}
     locked_cells = {a.get("actorCellId") for a in actions if a.get("type") == "pick" and a.get("completed")}
-    bench = is_bench_mode(session)
+    bench = in_bench_phase(session)
     if bench:
         # the champion in myTeam is the assigned one, there is no separate lock
         locked_cells = {p.get("cellId") for p in (session.get("myTeam") or []) + (session.get("theirTeam") or [])}
@@ -211,6 +242,8 @@ def build_view(session: dict[str, Any]) -> dict[str, Any]:
         "is_custom": bool(session.get("isCustomGame")),
         "bench": {
             "enabled": bench,
+            # bench mode, but my start pick is still open (ARAM: Mayhem suggestions)
+            "picking": is_bench_mode(session) and not bench,
             "champions": bench_champions(session) if bench else [],
             "can_reroll": bench and bool(session.get("allowRerolling")),
             "rerolls": session.get("rerollsRemaining") if isinstance(session.get("rerollsRemaining"), int) else None,
@@ -233,6 +266,7 @@ class ChampSelectFeature(Feature):
         self._skins_champion = 0
         self._reroll_points: int | None = None
         self._aram_dumped_game: Any = None
+        self._aram_dumps: dict[str, Any] = {}
 
     # --- state updates -------------------------------------------------
 
@@ -282,10 +316,8 @@ class ChampSelectFeature(Feature):
                 if is_bench_mode(self._session):
                     await self._refresh_reroll_points()
             champion = build_view(self._session)["me"]["champion_id"]
-            if champion and is_bench_mode(self._session) and self._aram_dumped_game != self._session.get("gameId"):
-                # keep one real ARAM session per game for checking the bench handling
-                self._aram_dumped_game = self._session.get("gameId")
-                self._dump_session("bench mode session", ARAM_DUMP_PATH)
+            if is_bench_mode(self._session):
+                self._dump_bench_stage()
             if champion != self._skins_champion:
                 self._skins_champion = champion
                 await self._refresh_skins()
@@ -419,13 +451,25 @@ class ChampSelectFeature(Feature):
                 return True
         return False
 
+    def _dump_bench_stage(self) -> None:
+        """Keep the first session of an ARAM game and the one after my champion is assigned."""
+        session = self._session or {}
+        if self._aram_dumped_game != session.get("gameId"):
+            self._aram_dumped_game, self._aram_dumps = session.get("gameId"), {}
+        stage = "assigned" if in_bench_phase(session) and build_view(session)["me"]["champion_id"] else "start"
+        if stage in self._aram_dumps:
+            return
+        self._aram_dumps[stage] = sanitize_session(session)
+        self._write_dump(ARAM_DUMP_PATH, {"reason": "bench mode session", **self._aram_dumps})
+
     def _dump_session(self, reason: str, path=None) -> None:
         """Save the raw session next to the config to analyse problems with a mode."""
-        path = path or DEBUG_DUMP_PATH
+        self._write_dump(path or DEBUG_DUMP_PATH, {"reason": reason, "session": sanitize_session(self._session)})
+
+    def _write_dump(self, path, data: dict[str, Any]) -> None:
+        reason = data.get("reason")
         try:
-            path.write_text(
-                json.dumps({"reason": reason, "session": self._session}, indent=2, ensure_ascii=False), encoding="utf-8"
-            )
+            path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
             log.info("Champ select debug dump written to %s (%s)", path, reason)
         except OSError as exc:
             log.warning("Could not write debug dump: %s", exc)
@@ -456,6 +500,8 @@ class ChampSelectFeature(Feature):
         session = self._require_session()
         if not is_bench_mode(session):
             raise ActionError("In diesem Modus gibt es keine Bank.")
+        if not in_bench_phase(session):
+            raise ActionError("Wähle zuerst deinen Champion, danach kannst du tauschen.")
         champion_id = int_arg(payload, "champion_id")
         if champion_id not in bench_champions(session):
             raise ActionError("Dieser Champion liegt nicht (mehr) auf der Bank.")
@@ -467,7 +513,12 @@ class ChampSelectFeature(Feature):
         session = self._require_session()
         if not is_bench_mode(session) or not session.get("allowRerolling"):
             raise ActionError("Neu würfeln geht in diesem Modus nicht.")
-        if self._reroll_points == 0 and not isinstance(session.get("rerollsRemaining"), int):
+        if not in_bench_phase(session):
+            raise ActionError("Wähle zuerst deinen Champion, danach kannst du neu würfeln.")
+        remaining = session.get("rerollsRemaining")
+        if not isinstance(remaining, int):
+            remaining = self._reroll_points
+        if remaining == 0:
             raise ActionError("Keine Würfe mehr übrig.")
         log.info("Reroll")
         await self.ctx.lcu.request("POST", REROLL_URI)

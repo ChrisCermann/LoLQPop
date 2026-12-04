@@ -367,11 +367,16 @@ function renderChamp(cs) {
   const turn = cs.turn;
 
   const bench = cs.bench && cs.bench.enabled;
-  $("cs-phase").textContent = bench ? "ARAM · Zufallschampions" : CS_PHASES[cs.phase] || cs.phase;
+  const startChoice = cs.bench && cs.bench.picking; // ARAM: Mayhem suggestions
+  $("cs-phase").textContent = bench ? "ARAM · Zufallschampions" : startChoice ? "ARAM · Startauswahl" : CS_PHASES[cs.phase] || cs.phase;
   const turnEl = $("cs-turn");
   let turnText;
   let turnClass = "";
   if (bench) turnText = "Tauschen oder neu würfeln";
+  else if (startChoice && action) {
+    turnText = "Wähle einen Vorschlag!";
+    turnClass = "mine";
+  } else if (startChoice) turnText = "Warte auf die Zuweisung …";
   else if (cs.phase === "FINALIZATION") turnText = "Zauber & Runen anpassen";
   else if (cs.phase === "PLANNING") turnText = "Pick-Absicht wählen";
   else if (cs.phase === "GAME_STARTING") turnText = "Gleich geht's los";
@@ -408,7 +413,7 @@ function renderChamp(cs) {
   updateGrid(available, canChoose, isBan);
   $("picker").classList.toggle("hidden", !canChoose);
   renderBench(cs);
-  document.querySelector(".bans").classList.toggle("hidden", !!bench);
+  document.querySelector(".bans").classList.toggle("hidden", !!bench || !!startChoice);
   const hint = $("grid-hint");
   hint.classList.toggle("hidden", canChoose || bench);
   hint.textContent = me.locked
