@@ -27,6 +27,7 @@ from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from .ntfy import EventNotifier
+from .tls import client_ssl_context
 
 log = logging.getLogger(__name__)
 
@@ -190,7 +191,7 @@ class WebPush:
         if not self._subs:
             return 0
         message = json.dumps({"title": title, "body": body, "url": self._click_url, "tag": tag}).encode()
-        async with aiohttp.ClientSession() as session:
+        async with aiohttp.ClientSession(connector=aiohttp.TCPConnector(ssl=client_ssl_context())) as session:
             results = await asyncio.gather(*(self._send_one(session, sub, message, urgent) for sub in list(self._subs)))
         return sum(results)
 

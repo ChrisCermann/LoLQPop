@@ -9,6 +9,7 @@ from typing import Any, Protocol
 import aiohttp
 
 from ..config import NtfyConfig
+from .tls import client_ssl_context
 
 log = logging.getLogger(__name__)
 
@@ -105,7 +106,7 @@ class NtfyNotifier(EventNotifier):
         # JSON publishing to the server root supports umlauts, headers would not
         payload = self.build_payload(title, message, priority, tags or [])
         try:
-            async with aiohttp.ClientSession() as session:
+            async with aiohttp.ClientSession(connector=aiohttp.TCPConnector(ssl=client_ssl_context())) as session:
                 async with session.post(
                     self._config.server.rstrip("/"), json=payload, timeout=aiohttp.ClientTimeout(total=10)
                 ) as resp:

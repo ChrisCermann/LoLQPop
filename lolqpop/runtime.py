@@ -3,6 +3,7 @@ message boxes and running the web server in a thread."""
 
 from __future__ import annotations
 
+import asyncio
 import ctypes
 import logging
 import socket
@@ -72,30 +73,65 @@ def port_available(host: str, port: int) -> bool:
             return False
 
 
-class ServerThread:
-    """Runs uvicorn in a background thread so the tray icon can own the main thread."""
+def make_servers(app, host: str, port: int, https_port: int = 0, tls: tuple[str, str] | None = None) -> list[uvicorn.Server]:
+    """HTTP server, plus an HTTPS server for the same app when tls is given.
 
-    def __init__(self, app, host: str, port: int, tls: tuple[str, str] | None = None, lifespan: bool = True) -> None:
-        # log_config=None: use our logging setup, uvicorn's default needs a console.
-        # A second server for the same app (HTTPS) runs without lifespan: the controller runs only once.
-        extra = {"ssl_certfile": tls[0], "ssl_keyfile": tls[1]} if tls else {}
-        config = uvicorn.Config(
-            app, host=host, port=port, log_config=None, log_level="warning", lifespan="on" if lifespan else "off", **extra
+    Both must run in the same event loop: the controller, its LCU session and the
+    WebSocket hub belong to one loop. The HTTPS server runs without lifespan, so
+    the controller is started only once.
+    """
+    # log_config=None: use our logging setup, uvicorn's default needs a console
+    servers = [uvicorn.Server(uvicorn.Config(app, host=host, port=port, log_config=None, log_level="warning"))]
+    if tls and https_port:
+        servers.append(
+            uvicorn.Server(
+                uvicorn.Config(
+                    app, host=host, port=https_port, log_config=None, log_level="warning", lifespan="off",
+                    ssl_certfile=tls[0], ssl_keyfile=tls[1],
+                )
+            )
         )
-        self.server = uvicorn.Server(config)
-        self.thread = threading.Thread(target=self.server.run, name="uvicorn", daemon=True)
+    return servers
+
+
+async def serve_all(servers: list[uvicorn.Server]) -> None:
+    async def optional(server: uvicorn.Server) -> None:
+        # HTTPS is optional: if it fails (uvicorn exits on bind errors), the app keeps running over HTTP
+        try:
+            await server.serve()
+        except (SystemExit, Exception):
+            log.exception("HTTPS server stopped, browser push is off")
+        finally:
+            server.ended = True  # type: ignore[attr-defined]  # lets ServerThread.start() stop waiting
+
+    await asyncio.gather(servers[0].serve(), *(optional(s) for s in servers[1:]))
+
+
+class ServerThread:
+    """Runs the uvicorn server(s) in one background thread and one event loop,
+    so the tray icon can own the main thread."""
+
+    def __init__(self, servers: list[uvicorn.Server]) -> None:
+        self.servers = servers
+        self.thread = threading.Thread(target=lambda: asyncio.run(serve_all(servers)), name="uvicorn", daemon=True)
+
+    @property
+    def https_running(self) -> bool:
+        return len(self.servers) > 1 and self.servers[1].started
 
     def start(self, timeout: float = 15.0) -> bool:
+        """True when the HTTP server runs (HTTPS is optional)."""
         self.thread.start()
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
-            if self.server.started:
+            if self.servers[0].started and all(s.started or getattr(s, "ended", False) for s in self.servers[1:]):
                 return True
             if not self.thread.is_alive():
                 return False
             time.sleep(0.05)
-        return False
+        return self.servers[0].started
 
     def stop(self, timeout: float = 5.0) -> None:
-        self.server.should_exit = True
+        for server in self.servers:
+            server.should_exit = True
         self.thread.join(timeout)

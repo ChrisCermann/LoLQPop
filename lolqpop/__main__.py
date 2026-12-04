@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import io
 import logging
 import socket
@@ -14,7 +15,6 @@ import webbrowser
 from pathlib import Path
 
 import qrcode
-import uvicorn
 
 from . import __version__
 from .autostart import Autostart
@@ -23,7 +23,16 @@ from .controller import Controller
 from .features import FEATURES
 from .lcu import EventBus, LcuConnection
 from .notify import MultiNotifier, NtfyNotifier, WebPush, WebPushNotifier
-from .runtime import LOG_PATH, ServerThread, SingleInstance, message_box, port_available, setup_logging
+from .runtime import (
+    LOG_PATH,
+    ServerThread,
+    SingleInstance,
+    make_servers,
+    message_box,
+    port_available,
+    serve_all,
+    setup_logging,
+)
 from .updater import Updater
 from .web import create_app
 from .web.pair import PairingInfo
@@ -93,14 +102,6 @@ def prepare_https(config: Config) -> tuple[str, tuple[str, str] | None]:
     return f"https://{lan_ip}:{port}", (str(files.cert), str(files.key))
 
 
-def start_https(app, config: Config, tls: tuple[str, str]) -> ServerThread | None:
-    server = ServerThread(app, config.server.host, config.push.https_port, tls=tls, lifespan=False)
-    if server.start():
-        return server
-    log.warning("HTTPS server did not start, browser push is off")
-    return None
-
-
 def pairing_info(config: Config, login_url: str, autostart: Autostart) -> PairingInfo:
     return PairingInfo(login_url, autostart, config.ntfy.topic if config.ntfy.enabled else "")
 
@@ -138,11 +139,11 @@ def run_background() -> int:
     controller = build_controller(config, base_url + "/", https_url)
     autostart = Autostart()
     app = create_app(controller, pairing=pairing_info(config, login_url, autostart), ca_file=HTTPS_DIR / "ca.pem")
-    server = ServerThread(app, config.server.host, port)
+    server = ServerThread(make_servers(app, config.server.host, port, config.push.https_port, tls))
     if not server.start():
         message_box(f"Der Server konnte nicht starten. Details in:\n{LOG_PATH}", error=True)
         return 1
-    if tls and start_https(app, config, tls):
+    if server.https_running:
         controller.features["push"].https_url = https_url
 
     log.info("LoLQPop %s running in background, web app at %s", __version__, base_url)
@@ -191,10 +192,12 @@ def run_console() -> int:
     https_url, tls = prepare_https(config)
     controller = build_controller(config, base_url + "/", https_url)
     app = create_app(controller, pairing=pairing_info(config, login_url, Autostart()), ca_file=HTTPS_DIR / "ca.pem")
-    if tls and start_https(app, config, tls):
+    servers = make_servers(app, config.server.host, port, config.push.https_port, tls)
+    if tls:
+        # set before start: the console mode blocks in serve_all; a failing HTTPS server is logged
         controller.features["push"].https_url = https_url
         print(f"HTTPS (für Browser-Push): {https_url}")
-    uvicorn.run(app, host=config.server.host, port=port, log_config=None, log_level="warning")
+    asyncio.run(serve_all(servers))
     return 0
 
 
