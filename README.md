@@ -139,7 +139,7 @@ Die Datei liegt neben der `LoLQPop.exe` bzw. im Projektordner. Nach Änderungen 
   - **„Lock-in“** bzw. **„Bannen“** unten rechts legt fest.
   - **✕ unten links** verlässt die Champion-Auswahl (nach Rückfrage). In Warteschlangen ist das ein Dodge mit Queue-Sperre und in Ranked LP-Verlust.
   - Die zwei Symbole unten links sind deine **Beschwörerzauber**. Antippen und Zauber wählen; wählst du den Zauber aus dem anderen Slot, werden beide getauscht.
-  - **„✓ verfügbar“** blendet nicht wählbare Champions aus (bereits gewählt, gebannt oder nicht im Besitz).
+  - Gebannte und schon gewählte Champions bleiben sichtbar, ausgegraut mit „Gebannt“ bzw. „Gewählt“. **„✓ verfügbar“** blendet Champions aus, die du nicht besitzt.
   - Oben gibt es fünf Reiter: **Auswahl**, **Teams**, **Runen**, **Skins** und **Chat**. Jede neue Champion-Auswahl startet auf „Auswahl“.
   - **Chat:** Nachrichten deines Teams lesen und schreiben (höchstens 200 Zeichen). Eine rote Zahl am Reiter zeigt ungelesene Nachrichten. In Ranked, wo Namen verborgen sind, steht der Champion statt des Namens.
   - **ARAM** (auch ARAM: Mayhem): Bei ARAM: Mayhem wählst du zuerst einen der **vorgeschlagenen Champions**: Sie erscheinen als große Karten (antippen, dann „Lock-in“). Danach zeigt die App deinen Champion, **„Neu würfeln“** mit den verbleibenden Würfen und die **Bank** – antippen tauscht. Damit neue Modi geprüft werden können, speichert LoLQPop pro ARAM-Spiel den Anfang und den Stand nach der Zuweisung in `champselect-aram.json` neben der `config.toml` (bleibt auf deinem PC, ohne Chat-Zugangsdaten).

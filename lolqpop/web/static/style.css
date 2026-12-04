@@ -499,3 +499,12 @@ body.rune-editing .view.champ { padding-bottom: calc(24px + var(--safe-bottom));
   margin: 4px 10px 8px; padding: 10px 12px; border-radius: 12px;
   background: #3a1214; border: 1px solid var(--red); color: #ffd7d7; font-size: 14px;
 }
+
+/* --- banned / picked champions in the grid --- */
+.champ-btn.taken { opacity: .45; }
+.champ-btn.taken::after {
+  content: attr(data-taken); position: absolute; left: 50%; top: 34%; transform: translate(-50%, -50%) rotate(-12deg);
+  padding: 1px 6px; border-radius: 5px; font-size: 10px; font-weight: 800; letter-spacing: .03em;
+  background: rgba(11, 15, 23, .9); color: var(--text); border: 1px solid var(--line); white-space: nowrap;
+}
+.champ-btn.taken[data-taken="Gebannt"]::after { color: #ff8a8a; border-color: var(--red); }

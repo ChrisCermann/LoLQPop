@@ -437,7 +437,7 @@ function renderChamp(cs) {
     : new Set(cs.pickable);
   const canChoose = !bench && (!!action || me.can_set_intent);
   const offers = startChoice ? cs.offers || [] : [];
-  updateGrid(available, canChoose, isBan);
+  updateGrid(available, canChoose, isBan, takenChampions(cs));
   $("picker").classList.toggle("hidden", !canChoose || offers.length > 0);
   renderOffers(offers, canChoose);
   renderBench(cs);
@@ -699,18 +699,31 @@ function buildGrid() {
   applySearch();
 }
 
-function updateGrid(available, canChoose, isBan) {
+// Champions already banned or locked by anyone: shown greyed out with a label
+function takenChampions(cs) {
+  const taken = new Map();
+  for (const id of [...cs.bans.ally, ...cs.bans.enemy]) taken.set(id, "Gebannt");
+  for (const p of [...cs.my_team, ...cs.their_team]) {
+    if (p.locked && p.champion_id && !p.is_me) taken.set(p.champion_id, "Gewählt");
+  }
+  return taken;
+}
+
+function updateGrid(available, canChoose, isBan, taken = new Map()) {
   const grid = $("grid");
   grid.classList.toggle("ban-mode", !!isBan);
   // an empty list means "unknown" (not loaded yet) - don't grey out everything
   const known = available.size > 0;
   for (const btn of app.gridButtons.values()) {
     const id = Number(btn.dataset.id);
-    const ok = canChoose && (!known || available.has(id));
+    const label = taken.get(id) || "";
+    const ok = canChoose && !label && (!known || available.has(id));
     // mode variants (e.g. Jade_Ahri) only show up when the current mode offers them
     btn.dataset.offered = btn.dataset.variant === "1" && !available.has(id) ? "0" : "1";
     btn.classList.toggle("unavailable", !ok);
+    btn.classList.toggle("taken", !!label);
     btn.dataset.available = ok ? "1" : "0";
+    btn.dataset.taken = label;
     btn.classList.toggle("selected", id === app.selected);
   }
   applySearch();
@@ -720,7 +733,8 @@ function applySearch() {
   const q = $("search").value.trim().toLowerCase();
   for (const btn of app.gridButtons.values()) {
     const matches = !q || btn.dataset.search.includes(q);
-    const availOk = !app.onlyAvailable || btn.dataset.available !== "0";
+    // "verfügbar" hides champions I can't play at all; banned/picked ones stay visible, greyed out
+    const availOk = !app.onlyAvailable || btn.dataset.available !== "0" || !!btn.dataset.taken;
     btn.classList.toggle("hidden", !(matches && availOk && btn.dataset.offered === "1"));
   }
   for (const sep of document.querySelectorAll(".grid-sep")) sep.classList.toggle("hidden", !!q);
