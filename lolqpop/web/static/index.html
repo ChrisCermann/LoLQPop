@@ -140,7 +140,6 @@
         <button class="tab active" type="button" data-tab="pick">Auswahl</button>
         <button class="tab" type="button" data-tab="teams">Teams</button>
         <button class="tab" type="button" data-tab="runes">Runen</button>
-        <button class="tab" type="button" data-tab="skins">Skins</button>
         <button class="tab" type="button" data-tab="chat">Chat<span id="chat-badge" class="badge hidden"></span></button>
       </nav>
     </div>
@@ -169,6 +168,25 @@
 
     <div id="ban-banner" class="ban-banner hidden">🚫 <b>Bann-Phase:</b> Tippe den Champion an, den niemand spielen soll – dann unten „Bannen“.</div>
     <p id="grid-hint" class="grid-hint hidden"></p>
+
+    <!-- Skins for my champion: after lock-in, in ARAM below the bench -->
+    <div id="skins" class="skins hidden">
+      <div id="my-champ" class="aram-me">
+        <img id="my-champ-icon" alt="">
+        <div class="aram-me-text">
+          <div class="muted small">Dein Champion</div>
+          <div id="my-champ-name" class="aram-name">–</div>
+        </div>
+      </div>
+      <div class="section-title">Skins</div>
+      <p id="skins-hint" class="muted small"></p>
+      <div id="chromas" class="chromas hidden">
+        <div class="section-title">Chromas</div>
+        <div id="chromas-list" class="chromas-list"></div>
+      </div>
+      <div id="skins-grid" class="skins-grid"></div>
+    </div>
+
     <div id="picker">
     <div class="search-row">
       <input id="search" type="search" placeholder="Champion suchen …" autocomplete="off" autocapitalize="off" spellcheck="false">
@@ -189,15 +207,6 @@
     </div>
 
     <div id="tab-runes" class="tab-panel hidden"></div>
-
-    <div id="tab-skins" class="tab-panel hidden">
-      <p id="skins-hint" class="grid-hint"></p>
-      <div id="chromas" class="chromas hidden">
-        <div class="section-title">Chromas</div>
-        <div id="chromas-list" class="chromas-list"></div>
-      </div>
-      <div id="skins-grid" class="skins-grid"></div>
-    </div>
 
     <div id="tab-chat" class="tab-panel hidden">
       <div id="chat-messages" class="chat-messages"></div>

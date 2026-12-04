@@ -365,7 +365,7 @@ function startChampSelect() {
 function setTab(tab, rerender = true) {
   app.tab = tab;
   for (const btn of document.querySelectorAll(".tab")) btn.classList.toggle("active", btn.dataset.tab === tab);
-  for (const name of ["pick", "teams", "runes", "skins", "chat"]) $("tab-" + name).classList.toggle("hidden", name !== tab);
+  for (const name of ["pick", "teams", "runes", "chat"]) $("tab-" + name).classList.toggle("hidden", name !== tab);
   window.scrollTo(0, 0);
   if (rerender) render();
 }
@@ -439,7 +439,8 @@ function renderChamp(cs) {
         [...app.champsById.values()].filter((c) => !c.variant && !(cs.ban_blocked || []).includes(c.id)).map((c) => c.id)
       )
     : new Set(cs.pickable);
-  const canChoose = !bench && (!!action || me.can_set_intent);
+  // once locked (draft) there is nothing left to pick: the champion list goes away
+  const canChoose = !bench && !me.locked && (!!action || me.can_set_intent);
   const offers = startChoice ? cs.offers || [] : [];
   updateGrid(available, canChoose, isBan, takenChampions(cs));
   $("picker").classList.toggle("hidden", !canChoose || offers.length > 0);
@@ -608,11 +609,26 @@ function renderBench(cs) {
 
 // --- skins ------------------------------------------------------------------
 
+// Skins sit below my champion on the pick tab: after lock-in, in bench modes (ARAM) always,
+// because the champion can still change there until the end
 function renderSkins(cs) {
+  const bench = cs.bench && cs.bench.enabled;
+  const mine = cs.me.champion_id;
+  const show = !!mine && (bench || cs.me.locked);
+  $("skins").classList.toggle("hidden", !show);
+  if (!show) return;
+  // the bench block already shows my champion
+  $("my-champ").classList.toggle("hidden", bench);
+  const icon = $("my-champ-icon");
+  const src = champIcon(mine);
+  if (icon.getAttribute("src") !== src) icon.setAttribute("src", src);
+  const champ = app.champsById.get(mine);
+  $("my-champ-name").textContent = champ ? champ.name : "–";
+
   const skins = cs.skins || [];
   const current = cs.me.skin_id;
   $("skins-hint").classList.toggle("hidden", skins.length > 0);
-  $("skins-hint").textContent = cs.me.champion_id ? "Lade Skins …" : "Wähle zuerst einen Champion.";
+  $("skins-hint").textContent = "Lade Skins …";
   setHtml(
     $("skins-grid"),
     skins
@@ -905,7 +921,7 @@ $("btn-eog-close").addEventListener("click", () => {
   if (eog && eog.game_id) app.eogClosed = eog.game_id;
   render();
 });
-$("tab-skins").addEventListener("click", (ev) => {
+$("skins").addEventListener("click", (ev) => {
   const btn = ev.target.closest("[data-skin]");
   if (btn) chooseSkin(Number(btn.dataset.skin));
 });
