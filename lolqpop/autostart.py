@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -22,6 +23,18 @@ def launch_args(frozen: bool = FROZEN, executable: str = sys.executable, project
     exe = Path(executable)
     pythonw = exe.with_name("pythonw.exe")
     return [str(pythonw if pythonw.exists() else exe), str(project_root / "run_lolqpop.py")]
+
+
+def launch_env(environ: dict[str, str] | None = None) -> dict[str, str]:
+    """Environment for starting a fresh LoLQPop from the running one.
+
+    A PyInstaller onefile exe passes its unpacked temp folder to child processes.
+    A restarted LoLQPop would use that folder, which is deleted when this process
+    exits (crash: "No module named 'unicodedata'"). This makes the new process unpack itself.
+    """
+    env = {k: v for k, v in (os.environ if environ is None else environ).items() if not k.startswith("_PYI_") and k != "_MEIPASS2"}
+    env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
+    return env
 
 
 def launch_command(args: list[str] | None = None) -> str:

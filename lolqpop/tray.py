@@ -12,7 +12,7 @@ from pathlib import Path
 import pystray
 from PIL import Image, ImageDraw
 
-from .autostart import Autostart, launch_args
+from .autostart import Autostart, launch_args, launch_env
 from .config import BUNDLE_DIR, CONFIG_PATH
 from .controller import Controller
 from .runtime import LOG_PATH, ServerThread, SingleInstance, message_box
@@ -236,7 +236,7 @@ class TrayApp:
     def restart(self, *_args) -> None:
         log.info("Restarting")
         self._shutdown()
-        subprocess.Popen(launch_args(), close_fds=True)
+        subprocess.Popen(launch_args(), env=launch_env(), close_fds=True)
         self.icon.stop()
 
     def quit(self, *_args) -> None:

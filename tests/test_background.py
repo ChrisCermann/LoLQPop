@@ -138,3 +138,10 @@ def test_status_image_has_dot():
     assert img.getpixel((50, 50))[:3] == STATUS_COLORS["connected"]
     grey = status_image(base, "waiting").getpixel((5, 5))
     assert grey[0] == grey[1] == grey[2]
+
+
+def test_launch_env_lets_the_new_exe_unpack_itself():
+    from lolqpop.autostart import launch_env
+
+    env = launch_env({"PATH": "x", "_PYI_APPLICATION_HOME_DIR": "C:/tmp/_MEI1", "_PYI_PARENT_PROCESS_LEVEL": "1", "_MEIPASS2": "y"})
+    assert env == {"PATH": "x", "PYINSTALLER_RESET_ENVIRONMENT": "1"}
