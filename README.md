@@ -129,7 +129,7 @@ Die Datei liegt neben der `LoLQPop.exe` bzw. im Projektordner. Nach Änderungen 
   - **Lobby erstellen** (Startbildschirm) bzw. **Modus ändern** (als Leiter): Liste der Modi, die der Client gerade anbietet, gruppiert wie im Client.
   - **Benutzerdefiniert** (unten in derselben Liste): Übungstool allein oder ein eigenes Spiel (Kluft, ARAM, Blind/Draft/Turnier) mit Name und optionalem Passwort. Die Lobby zeigt beide Teams samt Bots und freien Plätzen; der Leiter startet mit **„Spiel starten“** direkt die Champion-Auswahl.
   - **Positionen:** erste und zweite Position wählen (bei „Fill“ entfällt die zweite).
-  - **Freunde einladen:** Freundesliste mit Status; online sichtbare Freunde lassen sich einladen.
+  - **Freunde einladen:** Freundesliste mit Status; online sichtbare Freunde lassen sich einladen. Auch ein Tipp auf einen **„Freien Platz“** öffnet die Liste.
   - **Lobby verlassen** ganz unten.
   - **Einladungen an dich** erscheinen als Karte mit „Annehmen“/„Ablehnen“ und als Push-Nachricht (abschaltbar mit `[lobby] notify_invite`).
 - **Auto-Accept:** Schalter auf dem Startbildschirm und in der Lobby der App, außerdem im Tray-Menü. Ist er an, nimmt LoLQPop Matches nach `auto_accept_delay` Sekunden selbst an. Die Einstellung wird in der `config.toml` gespeichert. Wird er während eines Ready-Checks eingeschaltet, wird dieser auch gleich angenommen.

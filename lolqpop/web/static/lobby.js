@@ -149,6 +149,9 @@ window.lobbyUI = (() => {
   $("btn-create-lobby").addEventListener("click", openQueues);
   $("btn-lobby-mode").addEventListener("click", openQueues);
   $("btn-invite").addEventListener("click", openFriends);
+  $("lobby-members").addEventListener("click", (ev) => {
+    if (ev.target.closest("[data-invite-slot]")) openFriends();
+  });
   $("btn-leave-lobby").addEventListener("click", async () => {
     const result = await send("lobby", "leave_lobby");
     if (result.ok) toast("Lobby verlassen.", "info");

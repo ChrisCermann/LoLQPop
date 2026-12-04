@@ -340,6 +340,8 @@ body.rune-editing .view.champ { padding-bottom: calc(24px + var(--safe-bottom));
 .lobby-member.me .lm-name { color: var(--gold-hi); }
 .lobby-invite { padding: 6px 10px; color: var(--muted); }
 .lobby-member.bot img { border-radius: 10px; }
+.invite-slot { width: 100%; font: inherit; color: var(--gold-hi); border-color: rgba(200, 155, 60, .5); }
+.invite-slot:active { background: var(--panel); }
 .lobby-members .section-title { margin: 6px 0 0; }
 /* custom game form in the list sheet */
 .custom-form { display: flex; flex-direction: column; gap: 6px; padding: 4px 2px 8px; }

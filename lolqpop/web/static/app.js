@@ -291,10 +291,16 @@ function lobbyMemberHtml(m, showPositions) {
     <div class="muted small">${escapeHtml(pos)}</div></div></div>`;
 }
 
-const FREE_SLOT = '<div class="lobby-member empty">Freier Platz</div>';
+// Free slot: tapping it opens the invite dialog when I may invite
+function freeSlot(canInvite) {
+  return canInvite
+    ? '<button type="button" class="lobby-member empty invite-slot" data-invite-slot>＋ Freier Platz – einladen</button>'
+    : '<div class="lobby-member empty">Freier Platz</div>';
+}
 
 // Custom game: both teams with free slots, then spectators
-function customTeamsHtml(custom) {
+function customTeamsHtml(custom, canInvite) {
+  const FREE_SLOT = freeSlot(canInvite);
   const size = custom.team_size || 5;
   let html = "";
   custom.teams.forEach((team, i) => {
@@ -315,10 +321,11 @@ function renderLobby(lobby, flow) {
     ? custom.name || "Benutzerdefiniert"
     : lobby.queue_name || flow.queue_name || (lobby.is_custom ? "Benutzerdefiniert" : "Lobby");
   $("lobby-count").textContent = custom ? custom.mode : lobby.size ? `${lobby.members.length}/${lobby.size}` : "";
-  if (custom) setHtml($("lobby-members"), customTeamsHtml(custom));
+  const canInvite = lobby.can_invite && !searching;
+  if (custom) setHtml($("lobby-members"), customTeamsHtml(custom, canInvite));
   else {
     const members = lobby.members.map((m) => lobbyMemberHtml(m, lobby.show_positions));
-    for (let i = lobby.members.length; i < lobby.size; i++) members.push(FREE_SLOT);
+    for (let i = lobby.members.length; i < lobby.size; i++) members.push(freeSlot(canInvite));
     setHtml($("lobby-members"), members.join(""));
   }
   setHtml(
