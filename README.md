@@ -100,6 +100,8 @@ Wieder entfernen:
 Remove-NetFirewallRule -DisplayName "LoLQPop"
 ```
 
+**Zeigt das Handy eine fremde Seite** (z. B. „Error response … 404“) statt LoLQPop, lauscht ein anderes Programm auf demselben Port. LoLQPop erkennt das beim Start, weicht auf einen freien Port aus und meldet es. Dann das Handy über den neuen QR-Code neu verbinden. Hast du die Firewall-Regel von Hand angelegt, trage dort den neuen Port ein (er steht in der `config.toml`).
+
 Wichtig: Dein WLAN muss in Windows als **privates Netzwerk** eingestuft sein (Einstellungen → Netzwerk und Internet → WLAN → Netzwerkprofil).
 
 ## Push-Nachrichten ohne Extra-App (Browser-Push, iPhone)
@@ -143,11 +145,11 @@ Hinweise:
 
 | Abschnitt | Schlüssel | Bedeutung |
 |---|---|---|
-| `[server]` | `port` | Port der Web-App (Standard `8765`) |
+| `[server]` | `port` | Port der Web-App (Standard `8765`). Ist er von einem anderen Programm belegt, nimmt LoLQPop den nächsten freien, trägt ihn hier ein und meldet es per Windows-Benachrichtigung. |
 | | `token` | Geheimer Zugangs-Token. Auf `""` setzen, dann wird beim Start ein neuer erzeugt (alle Handys müssen sich neu anmelden). |
 | | `public_url` | Adresse für den Link in der Push-Nachricht, z. B. Tailscale-Adresse. Leer = WLAN-IP des PCs. |
 | `[push]` | `enabled` | Browser-Push an die eingerichteten Handys senden (`true`/`false`) |
-| | `https_port` | Port der HTTPS-Adresse für Browser-Push (Standard `8767`, `0` = aus) |
+| | `https_port` | Port der HTTPS-Adresse für Browser-Push (Standard `8767`, `0` = aus). Weicht bei Belegung genauso aus. |
 | `[ntfy]` | `enabled`, `server`, `topic` | Push-Nachrichten an/aus, Server, Topic |
 | `[ready_check]` | `auto_accept` | `true` = Matches automatisch annehmen |
 | | `auto_accept_delay` | Sekunden bis zum automatischen Annehmen |

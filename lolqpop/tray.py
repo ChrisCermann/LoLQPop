@@ -86,6 +86,7 @@ class TrayApp:
         pair_url: str,
         updater: Updater | None = None,
         auto_check: bool = False,
+        notes: list[str] | None = None,
     ) -> None:
         self.controller = controller
         self.server = server
@@ -94,6 +95,7 @@ class TrayApp:
         self.pair_url = pair_url
         self.updater = updater  # None when running from source
         self.auto_check = auto_check
+        self.notes = notes or []  # shown as Windows notifications once the icon is visible
         self.release: Release | None = None  # newer version found
         self._notified_version = ""
         self._update_lock = threading.Lock()
@@ -267,4 +269,9 @@ class TrayApp:
             self.updater.cleanup()
             if self.auto_check:
                 threading.Thread(target=self._update_loop, daemon=True).start()
-        self.icon.run()
+        self.icon.run(setup=self._on_ready)
+
+    def _on_ready(self, icon) -> None:
+        icon.visible = True  # pystray: a custom setup has to show the icon itself
+        for note in self.notes:
+            icon.notify(note, "LoLQPop")

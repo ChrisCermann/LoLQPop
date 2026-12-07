@@ -183,15 +183,17 @@ def _fill_secrets(text: str) -> str:
     return text
 
 
-def toml_literal(value: bool | list[str]) -> str:
+def toml_literal(value: bool | int | list[str]) -> str:
     if isinstance(value, bool):
         return "true" if value else "false"
+    if isinstance(value, int):
+        return str(value)
     # JSON string escaping is valid for TOML basic strings
     return "[" + ", ".join(json.dumps(item, ensure_ascii=False) for item in value) + "]"
 
 
-def save_setting(path: Path, section: str, key: str, value: bool | list[str]) -> None:
-    """Write one setting (true/false or a list of strings) into config.toml, keeping comments and everything else."""
+def save_setting(path: Path, section: str, key: str, value: bool | int | list[str]) -> None:
+    """Write one setting (true/false, a number or a list of strings) into config.toml, keeping comments and everything else."""
     literal = toml_literal(value)
     lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
     in_section = False

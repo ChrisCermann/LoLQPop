@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import ctypes
 import logging
+import os
 import socket
 import sys
 import threading
@@ -71,6 +72,53 @@ def port_available(host: str, port: int) -> bool:
             return True
         except OSError:
             return False
+
+
+def port_owner(port: int) -> str | None:
+    """Name of another program listening on this TCP port (on any address), else None.
+
+    Binding 0.0.0.0 succeeds on Windows even when another program listens on the
+    LAN IP with the same port, and that program then gets the phone's requests.
+    So a bind test alone is not enough: ask the system who listens.
+    """
+    try:
+        import psutil
+
+        connections = psutil.net_connections(kind="tcp")
+    except Exception:  # no psutil or access denied: fall back to the bind test
+        return None
+    own = os.getpid()
+    for conn in connections:
+        if conn.status == "LISTEN" and conn.laddr and conn.laddr.port == port and conn.pid != own:
+            try:
+                return psutil.Process(conn.pid).name() if conn.pid else "ein anderes Programm"
+            except Exception:
+                return "ein anderes Programm"
+    return None
+
+
+def port_free(host: str, port: int) -> bool:
+    return port_owner(port) is None and port_available(host, port)
+
+
+PORT_SEARCH = 50  # how many ports above the configured one are tried
+
+
+def choose_port(host: str, preferred: int, avoid: set[int] | None = None) -> tuple[int | None, str | None]:
+    """(port to use, program that blocks the preferred one).
+
+    The preferred port when it is free, otherwise the next free one above it
+    (None if none is free). The blocking program's name is reported for the user.
+    """
+    avoid = avoid or set()
+    owner = port_owner(preferred)
+    if preferred not in avoid and owner is None and port_available(host, preferred):
+        return preferred, None
+    blocker = owner or "ein anderes Programm"
+    for port in range(preferred + 1, min(preferred + 1 + PORT_SEARCH, 65536)):
+        if port not in avoid and port_free(host, port):
+            return port, blocker
+    return None, blocker
 
 
 def make_servers(app, host: str, port: int, https_port: int = 0, tls: tuple[str, str] | None = None) -> list[uvicorn.Server]:

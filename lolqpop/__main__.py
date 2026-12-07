@@ -11,6 +11,7 @@ import io
 import logging
 import socket
 import sys
+import time
 import webbrowser
 from pathlib import Path
 
@@ -28,12 +29,14 @@ from .config import (
     ensure_config_file,
     load_config,
     prepare_data_dir,
+    save_setting,
 )
 from .controller import Controller
 from .features import FEATURES
 from .lcu import EventBus, LcuConnection
 from .notify import MultiNotifier, NtfyNotifier, WebPush, WebPushNotifier
 from .runtime import (
+    choose_port,
     LOG_PATH,
     ServerThread,
     SingleInstance,
@@ -103,6 +106,61 @@ def legacy_dirs() -> list[Path]:
     return dirs
 
 
+OTHER_LOLQPOP_WAIT = 10.0  # seconds: a LoLQPop that is restarting frees its port in a moment
+
+
+def resolve_ports(config: Config) -> tuple[bool, list[str]]:
+    """Pick free ports when the configured ones are taken by another program.
+
+    A changed port is saved to config.toml, so it stays the same on the next start
+    (the phone's link and home screen app contain it). Returns (HTTP port usable,
+    notes for the user).
+    """
+    host, notes = config.server.host, []
+    deadline = time.monotonic() + OTHER_LOLQPOP_WAIT
+    while True:
+        port, blocker = choose_port(host, config.server.port)
+        if blocker is None or not blocker.lower().startswith("lolqpop") or time.monotonic() > deadline:
+            break
+        time.sleep(0.5)
+    if port is None:
+        log.error("Port %s is taken by %s and no free port was found", config.server.port, blocker)
+        return False, [f"Port {config.server.port} ist von „{blocker}“ belegt, und es wurde kein freier Port gefunden."]
+    if port != config.server.port:
+        log.warning("Port %s is taken by %s, using %s", config.server.port, blocker, port)
+        notes.append(
+            f"Port {config.server.port} ist von „{blocker}“ belegt. LoLQPop nutzt jetzt Port {port}. "
+            "Verbinde das Handy neu: Tray-Symbol → QR-Code anzeigen."
+        )
+        config.server.port = port
+        persist_setting(config, "server", "port", port)
+    https_port = config.push.https_port
+    if https_port:
+        new_https, blocker = choose_port(host, https_port, avoid={port})
+        if new_https is None:
+            log.warning("HTTPS port %s is taken by %s, browser push is off", https_port, blocker)
+            config.push.https_port = 0
+            notes.append(f"Port {https_port} für Browser-Push ist von „{blocker}“ belegt, Browser-Push ist aus.")
+        elif new_https != https_port:
+            log.warning("HTTPS port %s is taken by %s, using %s", https_port, blocker, new_https)
+            notes.append(
+                f"Port {https_port} für Browser-Push ist von „{blocker}“ belegt, jetzt Port {new_https}. "
+                "Auf dem Handy unter 🔔 Benachrichtigungen „Sichere App öffnen“ erneut zum Home-Bildschirm hinzufügen."
+            )
+            config.push.https_port = new_https
+            persist_setting(config, "push", "https_port", new_https)
+    return True, notes
+
+
+def persist_setting(config: Config, section: str, key: str, value: int) -> None:
+    if config.path is None:
+        return
+    try:
+        save_setting(config.path, section, key, value)
+    except OSError as exc:
+        log.warning("Could not save [%s] %s: %s", section, key, exc)
+
+
 def prepare_https(config: Config) -> tuple[str, tuple[str, str] | None]:
     """(HTTPS address for the phone, (cert, key) files) or ("", None) when off or impossible."""
     port = config.push.https_port
@@ -149,13 +207,12 @@ def run_background() -> int:
         webbrowser.open(pair_url)
         return 0
 
-    if not port_available(config.server.host, port):
-        message_box(
-            f"Port {port} ist schon belegt.\n\nLäuft LoLQPop schon (z. B. mit --console)? "
-            f"Sonst in der config.toml unter [server] einen anderen port eintragen.\n\nDatei: {CONFIG_PATH}",
-            error=True,
-        )
+    usable, notes = resolve_ports(config)
+    if not usable:
+        message_box(f"{notes[0]}\n\nIn der config.toml unter [server] einen anderen port eintragen.\n\nDatei: {CONFIG_PATH}", error=True)
         return 1
+    port = config.server.port
+    pair_url = f"http://127.0.0.1:{port}/pair"
 
     base_url, login_url = app_urls(config)
     https_url, tls = prepare_https(config)
@@ -175,7 +232,7 @@ def run_background() -> int:
     if created:
         webbrowser.open(pair_url + "?first=1")
     updater = Updater(Path(sys.executable)) if FROZEN else None
-    TrayApp(controller, server, instance, autostart, pair_url, updater, config.update.check).run()
+    TrayApp(controller, server, instance, autostart, pair_url, updater, config.update.check, notes).run()
     return 0
 
 
@@ -201,6 +258,11 @@ def run_console() -> int:
         print(f"\nFehler in der Konfiguration: {exc}\nDatei: {CONFIG_PATH}")
         return 1
 
+    usable, notes = resolve_ports(config)
+    for note in notes:
+        print(note)
+    if not usable:
+        return 1
     port = config.server.port
     base_url, login_url = app_urls(config)
 
