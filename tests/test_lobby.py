@@ -398,3 +398,23 @@ async def test_set_party_type():
     assert (await controller.run_action("lobby", "set_party_type", {"party_type": "closed"}))["ok"] is True
     assert (await controller.run_action("lobby", "set_party_type", {"party_type": "secret"}))["ok"] is False
     assert lcu.calls_to("PUT", PARTY_TYPE_URI) == ["closed"]
+
+
+async def test_queues_are_loaded_again_after_client_start(monkeypatch):
+    import lolqpop.features.lobby as lobby_module
+
+    monkeypatch.setattr(lobby_module, "QUEUE_RETRY_SECONDS", 0.01)
+    controller, lcu, _ = make_controller()
+    lcu.fail("GET", QUEUES_URI, "Missing configuration data", 404)
+    feature = controller.features["lobby"]
+    await feature.on_connect()
+    assert feature.state()["queues"] == []
+    # the client is ready a moment later
+    lcu.errors.pop(("GET", QUEUES_URI))
+    lcu.on("GET", QUEUES_URI, QUEUES)
+    for _ in range(50):
+        await asyncio.sleep(0.01)
+        if feature.state()["queues"]:
+            break
+    assert [q["id"] for q in feature.state()["queues"]] == [400, 420, 450, 890]
+    await feature.on_disconnect()

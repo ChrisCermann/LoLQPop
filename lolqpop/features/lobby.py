@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Any
 
@@ -25,6 +26,9 @@ PARTY_TYPES = ("open", "closed")
 
 def member_uri(summoner_id: int, action: str) -> str:
     return f"{LOBBY_URI}/members/{summoner_id}/{action}"
+# right after the client starts, its game modes are not ready yet: ask again
+QUEUE_RETRY_SECONDS = 5.0
+QUEUE_RETRY_TIMES = 60  # 5 minutes
 POSITIONS = ("TOP", "JUNGLE", "MIDDLE", "BOTTOM", "UTILITY", "FILL", "UNSELECTED")
 # Queue groups shown in the app, in this order (TFT is not League)
 QUEUE_GROUPS = {
@@ -168,13 +172,15 @@ class LobbyFeature(Feature):
         self._received: list[dict[str, Any]] = []
         self._notified_invites: set[str] = set()
         self._friends: list[dict[str, Any]] = []
+        self._queue_retry: asyncio.Task[None] | None = None
 
     async def on_connect(self) -> None:
         try:
             lobby = await self.ctx.lcu.request("GET", LOBBY_URI)
         except LcuError:
             lobby = None  # 404 LOBBY_NOT_FOUND
-        await self._load_queues()
+        if not await self._load_queues():
+            self._start_queue_retry()
         try:
             received = await self.ctx.lcu.request("GET", RECEIVED_URI)
         except LcuError:
@@ -182,15 +188,35 @@ class LobbyFeature(Feature):
         await self._set_received(received, notify=False)
         await self._set_lobby(lobby, notify=False)
 
-    async def _load_queues(self) -> None:
+    async def _load_queues(self, quiet: bool = False) -> bool:
+        """Load the game modes; False while the client has none yet (right after its start)."""
         try:
             raw = await self.ctx.lcu.request("GET", QUEUES_URI)
-            self._queues = build_queues(raw)
-            self._custom_modes = build_custom_modes(raw)
         except LcuError as exc:
-            log.warning("Could not load queues: %s", exc.message)
+            # a freshly started client answers "Missing configuration data" for a while
+            (log.debug if quiet else log.warning)("Could not load queues: %s", exc.message)
+            return False
+        self._queues = build_queues(raw)
+        self._custom_modes = build_custom_modes(raw)
+        return bool(self._queues)
+
+    def _start_queue_retry(self) -> None:
+        if self._queue_retry is None or self._queue_retry.done():
+            self._queue_retry = self.spawn(self._retry_queues())
+
+    async def _retry_queues(self) -> None:
+        for _ in range(QUEUE_RETRY_TIMES):
+            await asyncio.sleep(QUEUE_RETRY_SECONDS)
+            if await self._load_queues(quiet=True):
+                log.info("Queues loaded (%d modes)", len(self._queues))
+                self.ctx.changed()
+                return
+        log.warning("Queues still not available, giving up until the next connect")
 
     async def on_disconnect(self) -> None:
+        if self._queue_retry is not None:
+            self._queue_retry.cancel()
+            self._queue_retry = None
         self._received, self._friends = [], []
         await self._set_lobby(None, notify=False)
 
