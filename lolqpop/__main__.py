@@ -18,7 +18,17 @@ import qrcode
 
 from . import __version__
 from .autostart import Autostart
-from .config import APP_DIR, CONFIG_PATH, FROZEN, Config, ConfigError, ensure_config_file, load_config
+from .config import (
+    APP_DIR,
+    CONFIG_PATH,
+    DATA_DIR,
+    FROZEN,
+    Config,
+    ConfigError,
+    ensure_config_file,
+    load_config,
+    prepare_data_dir,
+)
 from .controller import Controller
 from .features import FEATURES
 from .lcu import EventBus, LcuConnection
@@ -41,7 +51,7 @@ log = logging.getLogger("lolqpop")
 
 REPO_URL = "https://github.com/ChrisCermann/LoLQPop"
 # own CA, server certificate, VAPID key and push subscriptions (stay on this PC)
-HTTPS_DIR = APP_DIR / "https"
+HTTPS_DIR = DATA_DIR / "https"
 
 
 def detect_lan_ip() -> str:
@@ -83,6 +93,16 @@ def app_urls(config: Config) -> tuple[str, str]:
     return base_url, f"{base_url}/?token={config.server.token}"
 
 
+def legacy_dirs() -> list[Path]:
+    """Where versions up to 1.5 kept config.toml and certificates: next to their exe."""
+    dirs = [APP_DIR]
+    autostart_dir = Autostart().registered_exe_dir()
+    if autostart_dir is not None:
+        dirs.append(autostart_dir)
+    dirs.append(Path.home() / "Downloads")  # where most people started the exe
+    return dirs
+
+
 def prepare_https(config: Config) -> tuple[str, tuple[str, str] | None]:
     """(HTTPS address for the phone, (cert, key) files) or ("", None) when off or impossible."""
     port = config.push.https_port
@@ -110,7 +130,10 @@ def run_background() -> int:
     """Default: no console, tray icon, web server in a thread."""
     from .tray import TrayApp  # needs pystray/Pillow, only in this mode
 
+    copied, source = prepare_data_dir(legacy_dirs=legacy_dirs())  # before logging: the log lives there
     setup_logging(console=False)
+    if copied:
+        log.info("Copied %s from %s to %s", ", ".join(copied), source, DATA_DIR)
     instance = SingleInstance()
     created = ensure_config_file()
     try:
@@ -138,6 +161,8 @@ def run_background() -> int:
     https_url, tls = prepare_https(config)
     controller = build_controller(config, base_url + "/", https_url)
     autostart = Autostart()
+    if FROZEN and autostart.adopt():
+        log.info("Autostart now starts this installation")
     app = create_app(controller, pairing=pairing_info(config, login_url, autostart), ca_file=HTTPS_DIR / "ca.pem")
     server = ServerThread(make_servers(app, config.server.host, port, config.push.https_port, tls))
     if not server.start():
@@ -164,7 +189,10 @@ def run_console() -> int:
         sys.stdin = open("CONIN$", encoding="utf-8")
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
+    copied, source = prepare_data_dir(legacy_dirs=legacy_dirs())
     setup_logging(console=True)
+    if copied:
+        print(f"Übernommen aus {source}: {', '.join(copied)} → {DATA_DIR}")
 
     created = ensure_config_file()
     try:

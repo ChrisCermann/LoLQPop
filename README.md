@@ -17,15 +17,21 @@ Jeder nutzt LoLQPop auf seinem **eigenen PC** mit seinem eigenen League-Client u
 
 ## Schnellstart (ohne Python)
 
-1. Unter **[Releases](https://github.com/ChrisCermann/LoLQPop/releases/latest)** die Datei **`LoLQPop.exe`** herunterladen.
-2. In einen **eigenen Ordner** legen, z. B. `C:\LoLQPop`. Dort wird beim ersten Start die `config.toml` mit deinen Einstellungen angelegt.
-3. **Doppelklicken.**
+1. Unter **[Releases](https://github.com/ChrisCermann/LoLQPop/releases/latest)** die Datei **`LoLQPop-Setup.exe`** herunterladen.
+2. **Doppelklicken** und dem Setup folgen.
    - Erscheint „Der Computer wurde durch Windows geschützt“: **Weitere Informationen → Trotzdem ausführen**. Die Datei ist nicht signiert, deshalb warnt Windows.
+   - Den **Installationsordner** kannst du wählen. Vorgeschlagen ist `%LOCALAPPDATA%\Programs\LoLQPop`, dafür braucht es keine Admin-Rechte. Ordner unter „Programme“ gehen nicht, weil LoLQPop sich dort nicht selbst aktualisieren könnte.
+   - Es gibt einen Startmenü-Eintrag (optional ein Desktop-Symbol) und einen Eintrag unter Einstellungen → Apps zum Deinstallieren.
+3. Am Ende **„LoLQPop jetzt starten“**.
    - Fragt die Windows-Firewall nach: **nur „Private Netzwerke“** erlauben.
    - Manche Virenscanner melden mit PyInstaller gebaute Programme fälschlich. Wer sichergehen will, nutzt die Python-Variante unten. Der Quellcode liegt komplett hier im Repo, und die `.exe` wird automatisch von GitHub Actions aus genau diesem Code gebaut.
 4. Weiter mit [Handy verbinden](#handy-verbinden).
 
-**Updates:** Ab Version 1.3.0 sucht LoLQPop selbst nach neuen Versionen (beim Start und alle 6 Stunden). Gibt es eine, erscheint eine Windows-Benachrichtigung; installiert wird erst nach Rechtsklick aufs Tray-Symbol → **„Update auf Version … installieren“**. Die neue `.exe` wird gegen ihre Prüfsumme (`LoLQPop.exe.sha256` im Release) geprüft, ersetzt die alte im selben Ordner und startet neu – nie während eines Matches. `config.toml` und die Anmeldung auf dem Handy bleiben erhalten, die Handy-App lädt sich von selbst neu. Wer noch eine ältere Version hat, lädt die `.exe` einmal von Hand herunter und ersetzt die alte. Über **„Nach Updates suchen“** im Tray-Menü lässt sich jederzeit prüfen.
+**Wo LoLQPop seine Dateien ablegt:** Einstellungen (`config.toml`), Log, Zertifikate (Ordner `https`) und Debug-Dateien liegen im Datenordner **`%APPDATA%\LoLQPop`**, getrennt vom Programm. Im Tray-Menü öffnet **„Datenordner öffnen“** ihn. Beim Deinstallieren fragt das Setup, ob er mit gelöscht werden soll.
+
+**Von Version 1.5 oder älter umsteigen:** Früher lagen diese Dateien neben der `LoLQPop.exe`. Beim ersten Start kopiert LoLQPop sie einmal in den Datenordner. Es sucht neben der exe, beim alten Autostart-Eintrag und im Downloads-Ordner. Token, Handy-Anmeldung, Zertifikat und Push bleiben dadurch gültig, und zeigte „Mit Windows starten“ auf die alte exe, wird der Eintrag umgestellt. Die alten Dateien bleiben liegen und können danach gelöscht werden, ebenso die alte `LoLQPop.exe`. Die einzelne `LoLQPop.exe` ohne Setup funktioniert weiter, sie nutzt denselben Datenordner.
+
+**Updates:** Ab Version 1.3.0 sucht LoLQPop selbst nach neuen Versionen (beim Start und alle 6 Stunden). Gibt es eine, erscheint eine Windows-Benachrichtigung; installiert wird erst nach Rechtsklick aufs Tray-Symbol → **„Update auf Version … installieren“**. Die neue `.exe` wird gegen ihre Prüfsumme (`LoLQPop.exe.sha256` im Release) geprüft, ersetzt die alte im Installationsordner und startet neu – nie während eines Matches. `config.toml` und die Anmeldung auf dem Handy bleiben erhalten, die Handy-App lädt sich von selbst neu. Wer noch eine ältere Version hat, lädt die `.exe` einmal von Hand herunter und ersetzt die alte. Über **„Nach Updates suchen“** im Tray-Menü lässt sich jederzeit prüfen.
 
 ## Installation mit Python (Alternative)
 
@@ -113,8 +119,8 @@ Voraussetzungen: iOS 16.4 oder neuer, LoLQPop vom Home-Bildschirm geöffnet (nic
 Zur Sicherheit:
 
 - Das Zertifikat gilt **nur für Adressen im Heimnetz** (private IP-Bereiche, `localhost`, `*.local`). Für echte Webseiten kann es nichts ausstellen, das erzwingen die Namensbeschränkungen im Zertifikat selbst.
-- Der private Schlüssel bleibt im Ordner `https` neben der `config.toml`. Teile diesen Ordner nicht.
-- Entfernen: Auf dem iPhone unter VPN und Geräteverwaltung das Profil löschen. Am PC den Ordner `https` löschen, dann erzeugt LoLQPop ein neues Zertifikat.
+- Der private Schlüssel bleibt im Ordner `https` im Datenordner `%APPDATA%\LoLQPop`. Teile diesen Ordner nicht.
+- Entfernen: Auf dem iPhone unter VPN und Geräteverwaltung das Profil löschen. Am PC den Ordner `https` im Datenordner löschen, dann erzeugt LoLQPop ein neues Zertifikat.
 - Ausschalten: In der `config.toml` unter `[push]` `https_port = 0` setzen.
 
 Wechselt die IP-Adresse des PCs, erneuert LoLQPop das Server-Zertifikat beim nächsten Start selbst. Das installierte Zertifikat auf dem Handy bleibt gültig.
@@ -152,7 +158,7 @@ Hinweise:
 | `[update]` | `check` | `true` = nach neuen Versionen suchen (nur `.exe`, installiert wird erst nach Rückfrage) |
 | `[lcu]` | `lockfile` | Pfad zur `lockfile` des Clients. Wird sie nicht gefunden, liest LoLQPop die Zugangsdaten aus dem laufenden `LeagueClientUx.exe`. |
 
-Die Datei liegt neben der `LoLQPop.exe` bzw. im Projektordner. Nach Änderungen im Tray-Menü **„Neu starten“** wählen.
+Die Datei liegt im Datenordner `%APPDATA%\LoLQPop` (Tray-Menü → „Einstellungen öffnen“), bei der Python-Variante im Projektordner. Nach Änderungen im Tray-Menü **„Neu starten“** wählen.
 
 ## Bedienung
 
@@ -176,7 +182,7 @@ Die Datei liegt neben der `LoLQPop.exe` bzw. im Projektordner. Nach Änderungen 
   - Gebannte und schon gewählte Champions bleiben sichtbar, ausgegraut mit „Gebannt“ bzw. „Gewählt“. **„✓ verfügbar“** blendet Champions aus, die du nicht besitzt.
   - Oben gibt es vier Reiter: **Auswahl**, **Teams**, **Runen** und **Chat**. Jede neue Champion-Auswahl startet auf „Auswahl“. Bist du dran, während ein anderer Reiter offen ist, erscheint unter den Reitern ein Hinweis, der zurück zur Auswahl führt; in den letzten 10 Sekunden wird er rot und das Handy vibriert.
   - **Chat:** Nachrichten deines Teams lesen und schreiben (höchstens 200 Zeichen). Eine rote Zahl am Reiter zeigt ungelesene Nachrichten. In Ranked, wo Namen verborgen sind, steht der Champion statt des Namens.
-  - **ARAM** (auch ARAM: Mayhem): Bei ARAM: Mayhem wählst du zuerst einen der **vorgeschlagenen Champions**: Sie erscheinen als große Karten (antippen, dann „Lock-in“). Danach zeigt die App deinen Champion, **„Neu würfeln“** mit den verbleibenden Würfen und die **Bank** – antippen tauscht. Damit neue Modi geprüft werden können, speichert LoLQPop pro ARAM-Spiel den Anfang und den Stand nach der Zuweisung in `champselect-aram.json` neben der `config.toml` (bleibt auf deinem PC, ohne Chat-Zugangsdaten).
+  - **ARAM** (auch ARAM: Mayhem): Bei ARAM: Mayhem wählst du zuerst einen der **vorgeschlagenen Champions**: Sie erscheinen als große Karten (antippen, dann „Lock-in“). Danach zeigt die App deinen Champion, **„Neu würfeln“** mit den verbleibenden Würfen und die **Bank** – antippen tauscht. Damit neue Modi geprüft werden können, speichert LoLQPop pro ARAM-Spiel den Anfang und den Stand nach der Zuweisung in `champselect-aram.json` im Datenordner (bleibt auf deinem PC, ohne Chat-Zugangsdaten).
   - **Skins:** Nach deinem Lock-in verschwindet die Champion-Liste; stattdessen stehen unter deinem Champion deine freigeschalteten Skins. In ARAM bleiben Bank und Würfeln bis zum Schluss, die Skins stehen darunter. Antippen wählt den Skin; hat er Chromas (bunter Punkt), stehen sie oben zur Auswahl.
 - **Teams:** beide Teams groß mit Champion, Position, Spielername und Beschwörerzaubern deines Teams, dazu Status („Gelockt“, „Wählt gerade …“) und alle Banns. Gegnerische Champions erscheinen erst nach deren Lock-in; ihre Hovers zeigt League auch im Client nicht.
 - **Runen** (in der Champion-Auswahl oder über „Runen bearbeiten“ auf dem Startbildschirm der App):
@@ -184,7 +190,7 @@ Die Datei liegt neben der `LoLQPop.exe` bzw. im Projektordner. Nach Änderungen 
   - **Empfohlen für …:** Riots Runen-Empfehlungen für deinen Champion und deine Position. **„Übernehmen“** speichert sie in eine Seite namens „LoLQPop“ und aktiviert sie; **„Anpassen“** öffnet sie vorher im Editor.
   - Gibt es noch keine Seite „LoLQPop“ und sind alle Seiten belegt, fragt die App, ob die aktive Seite überschrieben werden soll.
   - **Editor:** Haupt- und Nebenpfad, Schlüsselrune, Runen pro Reihe (im Nebenpfad zwei aus verschiedenen Reihen) und die drei Werte. Ungültige Kombinationen werden vor dem Speichern erkannt. Solange der Editor offen ist, ist die Lock-in-Leiste ausgeblendet, damit „Speichern“ nicht mit „Lock-in“ verwechselt wird.
-- **Nach dem Spiel:** Sieg oder Niederlage, dein Champion mit KDA, CS, Schaden und Gold, beide Teams mit KDA und der Chat nach dem Spiel. **„Erneut spielen“** bringt dich mit derselben Gruppe zurück in die Lobby, „Schließen“ zum Startbildschirm. Das Ergebnis kommt auch als Push-Nachricht (abschaltbar mit `[end_of_game] notify_result`). Das erste Ergebnis wird zur Kontrolle in `endofgame-last.json` neben der `config.toml` gespeichert (bleibt auf deinem PC).
+- **Nach dem Spiel:** Sieg oder Niederlage, dein Champion mit KDA, CS, Schaden und Gold, beide Teams mit KDA und der Chat nach dem Spiel. **„Erneut spielen“** bringt dich mit derselben Gruppe zurück in die Lobby, „Schließen“ zum Startbildschirm. Das Ergebnis kommt auch als Push-Nachricht (abschaltbar mit `[end_of_game] notify_result`). Das erste Ergebnis wird zur Kontrolle in `endofgame-last.json` im Datenordner gespeichert (bleibt auf deinem PC).
 - Fehler (z. B. „Du bist gerade nicht an der Reihe“, Client nicht gestartet, Verbindung zum PC weg) erscheinen als rote Meldung. Die Verbindung wird automatisch wiederhergestellt, auch nach einem Neustart des League-Clients.
 
 ## Zugriff von unterwegs (optional)
@@ -231,9 +237,10 @@ Die Tests laufen mit nachgebauten API-Antworten, ohne laufenden Client.
 ```powershell
 .\.venv\Scripts\python.exe -m pip install -r requirements-build.txt
 .\.venv\Scripts\python.exe tools\build_exe.py
+.\.venv\Scripts\python.exe tools\build_installer.py
 ```
 
-Das Ergebnis liegt in `dist\LoLQPop.exe`, daneben die Prüfsumme `LoLQPop.exe.sha256` für die Update-Funktion. GitHub Actions testet und baut bei jedem Push automatisch. Ein Release mit `.exe` entsteht, sobald ein Tag `v*` gepusht wird. Vorher die Version in `lolqpop/__init__.py` anpassen, dann:
+Das Ergebnis liegt in `dist\LoLQPop.exe`, daneben die Prüfsumme `LoLQPop.exe.sha256` für die Update-Funktion. `build_installer.py` baut daraus mit [Inno Setup](https://jrsoftware.org/isinfo.php) (`winget install JRSoftware.InnoSetup --scope user`) das Setup `dist\LoLQPop-Setup.exe`; das Script liegt in `installer\lolqpop.iss`. GitHub Actions testet und baut bei jedem Push automatisch. Ein Release mit Setup und `.exe` entsteht, sobald ein Tag `v*` gepusht wird. Vorher die Version in `lolqpop/__init__.py` anpassen, dann:
 
 ```powershell
 git tag v1.0.1
@@ -273,7 +280,7 @@ lolqpop/
     pair.py          Seite „Handy verbinden“ (nur am PC)
     static/          Frontend (HTML/CSS/JS, PWA), runes.js = Runen-Oberfläche
 tests/               pytest mit Fake-LCU
-tools/               demo.py, make_icons.py, build_exe.py
+tools/               demo.py, make_icons.py, build_exe.py, build_installer.py
 ```
 
 ### Eine neue Funktion ergänzen

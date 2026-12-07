@@ -29,6 +29,14 @@ jobs:
       - name: Build LoLQPop.exe
         run: python tools/build_exe.py
 
+      - name: Install Inno Setup (if the runner has none)
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+
+      - name: Build LoLQPop-Setup.exe
+        run: python tools/build_installer.py
+
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
@@ -36,9 +44,11 @@ jobs:
           path: |
             dist/LoLQPop.exe
             dist/LoLQPop.exe.sha256
+            dist/LoLQPop-Setup.exe
+            dist/LoLQPop-Setup.exe.sha256
 
       - name: Publish GitHub release
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "${{ github.ref_name }}" dist/LoLQPop.exe dist/LoLQPop.exe.sha256 --title "LoLQPop ${{ github.ref_name }}" --notes-file .github/release-notes.md
+        run: gh release create "${{ github.ref_name }}" dist/LoLQPop-Setup.exe dist/LoLQPop-Setup.exe.sha256 dist/LoLQPop.exe dist/LoLQPop.exe.sha256 --title "LoLQPop ${{ github.ref_name }}" --notes-file .github/release-notes.md

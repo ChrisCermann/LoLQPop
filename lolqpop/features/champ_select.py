@@ -9,7 +9,7 @@ import re
 import time
 from typing import Any
 
-from ..config import APP_DIR, save_setting
+from ..config import DATA_DIR, save_setting
 from ..lcu import LcuError, LcuEvent
 from .base import ActionError, Feature, int_arg
 
@@ -25,7 +25,7 @@ SKINS_URI = f"{BASE}/skin-carousel-skins"
 SUBSET_URI = "/lol-lobby-team-builder/champ-select/v1/subset-champion-list"
 REROLL_URI = f"{MY_SELECTION_URI}/reroll"
 REROLL_POINTS_URI = "/lol-summoner/v1/current-summoner/rerollPoints"
-ARAM_DUMP_PATH = APP_DIR / "champselect-aram.json"
+ARAM_DUMP_PATH = DATA_DIR / "champselect-aram.json"
 # Leaving champ select ("dodge"): the client has no REST endpoint for queues, only this RMS call.
 DODGE_URI = (
     "/lol-login/v1/session/invoke?destination=lcdsServiceProxy&method=call"
@@ -39,7 +39,7 @@ LEAVE_CONFIRM_CHECKS = 6
 ASSET_PREFIX = "/lol-game-data/assets/"
 MAX_FAVORITES = 30
 HEX_COLOR = re.compile(r"#[0-9a-fA-F]{3,8}")
-DEBUG_DUMP_PATH = APP_DIR / "champselect-debug.json"
+DEBUG_DUMP_PATH = DATA_DIR / "champselect-debug.json"
 # After a lock-in request, check the session this many times with this delay (seconds)
 LOCK_CONFIRM_CHECKS = 3
 LOCK_CONFIRM_DELAY = 0.3

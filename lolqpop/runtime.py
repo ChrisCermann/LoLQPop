@@ -15,11 +15,11 @@ from pathlib import Path
 
 import uvicorn
 
-from .config import APP_DIR
+from .config import DATA_DIR
 
 log = logging.getLogger(__name__)
 
-LOG_PATH = APP_DIR / "lolqpop.log"
+LOG_PATH = DATA_DIR / "lolqpop.log"
 LOG_FORMAT = "%(asctime)s %(levelname)-7s %(name)s: %(message)s"
 MUTEX_NAME = "Local\\LoLQPop-single-instance"
 ERROR_ALREADY_EXISTS = 183

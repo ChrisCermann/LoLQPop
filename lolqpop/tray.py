@@ -14,7 +14,7 @@ from PIL import Image, ImageDraw
 
 from . import __version__
 from .autostart import Autostart, launch_args, launch_env
-from .config import BUNDLE_DIR, CONFIG_PATH
+from .config import BUNDLE_DIR, CONFIG_PATH, DATA_DIR
 from .controller import Controller
 from .runtime import LOG_PATH, ServerThread, SingleInstance, message_box
 from .updater import Release, UpdateError, Updater
@@ -129,6 +129,7 @@ class TrayApp:
             pystray.Menu.SEPARATOR,
             item("Einstellungen öffnen (config.toml)", self.open_config),
             item("Logdatei öffnen", self.open_log),
+            item("Datenordner öffnen", self.open_data_dir),
             item("Nach Updates suchen", self.check_updates_now),
             item(
                 lambda _: f"Update auf Version {self.release.version} installieren" if self.release else "",
@@ -177,6 +178,9 @@ class TrayApp:
     def open_log(self, *_args) -> None:
         if LOG_PATH.exists():
             os.startfile(LOG_PATH)
+
+    def open_data_dir(self, *_args) -> None:
+        os.startfile(DATA_DIR)  # config.toml, log, certificates (https), debug files
 
     # --- updates ---------------------------------------------------------------
 

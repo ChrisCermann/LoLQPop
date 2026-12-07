@@ -6,7 +6,7 @@ import json
 import logging
 from typing import Any
 
-from ..config import APP_DIR
+from ..config import DATA_DIR
 from ..lcu import LcuError, LcuEvent
 from .base import ActionError, Feature
 
@@ -17,7 +17,7 @@ PHASE_URI = "/lol-gameflow/v1/gameflow-phase"
 PLAY_AGAIN_URI = "/lol-lobby/v2/play-again"
 END_PHASES = ("WaitingForStats", "PreEndOfGame", "EndOfGame")
 # The first result is kept to check the field names against a real game
-DUMP_PATH = APP_DIR / "endofgame-last.json"
+DUMP_PATH = DATA_DIR / "endofgame-last.json"
 SECRET_KEYS = {"multiUserChatPassword", "mucJwtDto"}
 
 

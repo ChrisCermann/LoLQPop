@@ -41,6 +41,16 @@ def launch_command(args: list[str] | None = None) -> str:
     return subprocess.list2cmdline(args or launch_args())
 
 
+def exe_dir_from_command(command: str) -> Path | None:
+    """Folder of LoLQPop.exe in a Run command (quoted path or plain path); None for anything else."""
+    command = command.strip()
+    if not command:
+        return None
+    exe = command.split('"')[1] if command.startswith('"') else command.split()[0]
+    path = Path(exe)
+    return path.parent if path.name.lower() == "lolqpop.exe" else None
+
+
 class Autostart:
     """Reads and writes the Run entry. Only matches if it points to this installation."""
 
@@ -70,3 +80,26 @@ class Autostart:
                 except FileNotFoundError:
                     pass
                 log.info("Autostart disabled")
+
+    def registered_command(self) -> str:
+        try:
+            import winreg
+
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as key:
+                value, _ = winreg.QueryValueEx(key, VALUE_NAME)
+                return str(value)
+        except OSError:
+            return ""
+
+    def adopt(self) -> bool:
+        """Autostart points to another LoLQPop (e.g. the old exe in Downloads before installing):
+        switch it to this one. Returns True if changed."""
+        current = self.registered_command()
+        if not current or current == self.command or "lolqpop" not in current.lower():
+            return False
+        self.set_enabled(True)
+        return True
+
+    def registered_exe_dir(self) -> Path | None:
+        """Folder of the LoLQPop.exe the autostart entry points to (where older versions kept their files)."""
+        return exe_dir_from_command(self.registered_command())

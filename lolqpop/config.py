@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import secrets
+import shutil
 import sys
 import tomllib
 from dataclasses import dataclass, field, fields
@@ -13,10 +15,29 @@ from typing import Any
 
 FROZEN = bool(getattr(sys, "frozen", False))  # running as LoLQPop.exe (PyInstaller)
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-# config.toml lives next to the exe, bundled files are unpacked to a temp dir
+# folder of the exe (program files); bundled files are unpacked to a temp dir
 APP_DIR = Path(sys.executable).resolve().parent if FROZEN else PROJECT_ROOT
 BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", PROJECT_ROOT))
-CONFIG_PATH = APP_DIR / "config.toml"
+
+
+def default_data_dir(frozen: bool = FROZEN, environ: dict[str, str] | None = None) -> Path:
+    """Where LoLQPop keeps what it creates: config, log, certificates, debug files.
+
+    The exe: %APPDATA%\\LoLQPop (per user, independent of where the exe is installed).
+    From source: the project folder, as before.
+    """
+    if not frozen:
+        return PROJECT_ROOT
+    env = os.environ if environ is None else environ
+    base = env.get("APPDATA") or str(Path.home() / "AppData" / "Roaming")
+    return Path(base) / "LoLQPop"
+
+
+DATA_DIR = default_data_dir()
+CONFIG_PATH = DATA_DIR / "config.toml"
+# files of versions up to 1.5.x lived next to the exe; copied once to DATA_DIR
+LEGACY_FILES = ("config.toml",)
+LEGACY_DIRS = ("https",)
 EXAMPLE_CONFIG_PATH = BUNDLE_DIR / "config.example.toml"
 DEFAULT_LOCKFILE = r"C:\Riot Games\League of Legends\lockfile"
 
@@ -208,10 +229,39 @@ def save_setting(path: Path, section: str, key: str, value: bool | list[str]) ->
     path.write_text("".join(lines), encoding="utf-8")
 
 
+def prepare_data_dir(data_dir: Path = DATA_DIR, legacy_dirs: list[Path] | None = None) -> tuple[list[str], Path | None]:
+    """Create the data folder and copy files of older versions (next to the old exe) into it, once.
+
+    legacy_dirs are searched in order (e.g. the exe folder, the folder of the exe
+    the autostart entry points to, Downloads); the first one with a config.toml wins.
+    Only copies, never deletes: the old files stay where they were. The certificate
+    folder comes along, so the phone keeps trusting LoLQPop and push stays subscribed.
+    Returns (names copied, folder they came from).
+    """
+    data_dir.mkdir(parents=True, exist_ok=True)
+    if (data_dir / "config.toml").exists():
+        return [], None
+    candidates = [d for d in (legacy_dirs if legacy_dirs is not None else [APP_DIR]) if d.resolve() != data_dir.resolve()]
+    legacy_dir = next((d for d in candidates if (d / "config.toml").is_file()), None)
+    if legacy_dir is None:
+        return [], None
+    copied = []
+    for name in LEGACY_FILES:
+        if (legacy_dir / name).is_file():
+            shutil.copy2(legacy_dir / name, data_dir / name)
+            copied.append(name)
+    for name in LEGACY_DIRS:
+        if (legacy_dir / name).is_dir() and not (data_dir / name).exists():
+            shutil.copytree(legacy_dir / name, data_dir / name)
+            copied.append(name)
+    return copied, legacy_dir
+
+
 def ensure_config_file(path: Path = CONFIG_PATH, example: Path = EXAMPLE_CONFIG_PATH) -> bool:
     """Create config.toml from the example on first start. Returns True if created."""
     if path.exists():
         return False
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(_fill_secrets(example.read_text(encoding="utf-8")), encoding="utf-8")
     return True
 
