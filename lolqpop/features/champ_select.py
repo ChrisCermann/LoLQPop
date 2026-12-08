@@ -37,7 +37,12 @@ QUIT_URI = "/lol-lobby-team-builder/champ-select/v1/session/quit"
 # After leaving, check this many times (delay LOCK_CONFIRM_DELAY) whether champ select is really over
 LEAVE_CONFIRM_CHECKS = 6
 ASSET_PREFIX = "/lol-game-data/assets/"
+# Swap requests with teammates: session list -> endpoint name (champion trade, role swap)
+SWAP_KINDS = {"champion": ("trades", "champion-swaps"), "position": ("positionSwaps", "position-swaps")}
+SWAP_VERBS = ("request", "accept", "decline", "cancel")
+TEAM_BUILDER_BASE = "/lol-lobby-team-builder/champ-select/v1"
 MAX_FAVORITES = 30
+POSITION_NAMES = {"top": "Top", "jungle": "Jungle", "middle": "Mid", "bottom": "ADC", "utility": "Support"}
 HEX_COLOR = re.compile(r"#[0-9a-fA-F]{3,8}")
 DEBUG_DUMP_PATH = DATA_DIR / "champselect-debug.json"
 # After a lock-in request, check the session this many times with this delay (seconds)
@@ -224,6 +229,28 @@ def ban_blocked(session: dict[str, Any]) -> dict[int, str]:
     return blocked
 
 
+def swap_uri(kind: str, swap_id: int, verb: str, base: str = BASE) -> str:
+    return f"{base}/session/{SWAP_KINDS[kind][1]}/{swap_id}/{verb}"
+
+
+def build_swaps(session: dict[str, Any]) -> dict[str, dict[str, dict[str, Any]]]:
+    """kind -> {cell id -> {"id", "state"}} with lowercase states (available, sent, received, busy, ...).
+
+    In bench modes (ARAM, also Mayhem) there are no roles, so only champion trades count.
+    """
+    result: dict[str, dict[str, dict[str, Any]]] = {}
+    for kind, (field, _) in SWAP_KINDS.items():
+        if kind == "position" and is_bench_mode(session):
+            result[kind] = {}
+            continue
+        entries = {}
+        for swap in session.get(field) or []:
+            if isinstance(swap, dict) and isinstance(swap.get("id"), int) and swap.get("cellId") is not None:
+                entries[str(swap["cellId"])] = {"id": swap["id"], "state": str(swap.get("state") or "").lower()}
+        result[kind] = entries
+    return result
+
+
 def build_view(session: dict[str, Any]) -> dict[str, Any]:
     """Reduce the LCU session to what the phone needs to show."""
     local = session.get("localPlayerCellId")
@@ -239,6 +266,17 @@ def build_view(session: dict[str, Any]) -> dict[str, Any]:
     my_team = [_player(p, local, locked_cells, acting_cells, True, bench) for p in session.get("myTeam") or []]
     their_team = [_player(p, local, locked_cells, acting_cells, False, bench) for p in session.get("theirTeam") or []]
     me = next((p for p in my_team if p["is_me"]), None)
+    swaps = build_swaps(session)
+    for p in my_team:
+        cell = str(p["cell_id"])
+        p["swaps"] = {kind: swaps[kind].get(cell, {}).get("state", "") for kind in SWAP_KINDS} if not p["is_me"] else {}
+    # requests waiting for my answer (received) or for the other player's (sent)
+    swap_requests = [
+        {"kind": kind, "id": entry["id"], "cell_id": int(cell) if cell.lstrip("-").isdigit() else cell, "state": entry["state"]}
+        for kind, cells in swaps.items()
+        for cell, entry in cells.items()
+        if entry["state"] in ("received", "sent")
+    ]
 
     ally_bans = [a["championId"] for a in actions if a.get("type") == "ban" and a.get("completed") and a.get("isAllyAction") and a.get("championId")]
     enemy_bans = [a["championId"] for a in actions if a.get("type") == "ban" and a.get("completed") and not a.get("isAllyAction") and a.get("championId")]
@@ -278,6 +316,7 @@ def build_view(session: dict[str, Any]) -> dict[str, Any]:
         },
         "my_team": my_team,
         "their_team": their_team,
+        "swap_requests": swap_requests,
         "bans": {"ally": ally_bans, "enemy": enemy_bans},
         "is_custom": bool(session.get("isCustomGame")),
         "bench": {
@@ -299,6 +338,7 @@ class ChampSelectFeature(Feature):
         super().__init__(ctx)
         self._session: dict[str, Any] | None = None
         self._received_at = 0.0
+        self._notified_swaps: set[tuple[str, int]] = set()
         self._pickable: list[int] = []
         self._subset: list[int] = []
         self._bannable: list[int] = []
@@ -342,6 +382,7 @@ class ChampSelectFeature(Feature):
         self._session = session if isinstance(session, dict) else None
         self._received_at = time.monotonic()
         if self._session is None:
+            self._notified_swaps = set()
             self._pickable, self._bannable, self._last_action_key = [], [], None
             self._subset = []
             self._skins_raw, self._skins_champion = None, 0
@@ -362,6 +403,7 @@ class ChampSelectFeature(Feature):
                 await self._refresh_subset()  # offers may arrive a moment after the session
                 if is_bench_mode(self._session):
                     await self._refresh_reroll_points()
+            self._notify_swaps()
             champion = build_view(self._session)["me"]["champion_id"]
             if is_bench_mode(self._session):
                 self._dump_bench_stage()
@@ -369,6 +411,25 @@ class ChampSelectFeature(Feature):
                 self._skins_champion = champion
                 await self._refresh_skins()
         self.ctx.changed()
+
+    def _notify_swaps(self) -> None:
+        """Push once per incoming swap request (the phone may be locked)."""
+        session = self._session or {}
+        view = build_view(session)
+        team = {str(p["cell_id"]): p for p in view["my_team"]}
+        for req in view["swap_requests"]:
+            key = (req["kind"], req["id"])
+            if req["state"] != "received" or key in self._notified_swaps:
+                continue
+            self._notified_swaps.add(key)
+            other = team.get(str(req["cell_id"]), {})
+            champion = self.ctx.game_data.champions.get(other.get("champion_id") or 0)
+            who = champion.name if champion else other.get("name") or "Ein Mitspieler"
+            if req["kind"] == "champion":
+                text = f"{who} möchte Champions tauschen."
+            else:
+                text = f"{who} möchte die Rolle tauschen ({POSITION_NAMES.get(other.get('position', ''), other.get('position', '') or '?')})."
+            self.spawn(self.ctx.notifier.swap_request(text))
 
     async def _refresh_skins(self) -> None:
         if not self._skins_champion:
@@ -645,6 +706,47 @@ class ChampSelectFeature(Feature):
         await self.ctx.lcu.request("POST", REROLL_URI)
         await self._refresh_reroll_points()
         self.ctx.changed()
+
+    def _find_swap(self, payload: dict[str, Any], states: tuple[str, ...]) -> tuple[str, dict[str, Any]]:
+        kind = payload.get("kind")
+        if kind not in SWAP_KINDS:
+            raise ActionError("Ungültige Tauschart.")
+        swaps = build_swaps(self._require_session())[kind]
+        if "swap_id" in payload:
+            swap_id = int_arg(payload, "swap_id")
+            entry = next((e for e in swaps.values() if e["id"] == swap_id), None)
+        else:
+            entry = swaps.get(str(int_arg(payload, "cell_id")))
+        if entry is None or entry["state"] not in states:
+            what = "Champion-Tausch" if kind == "champion" else "Rollen-Tausch"
+            raise ActionError(f"Dieser {what} ist gerade nicht möglich.")
+        return kind, entry
+
+    async def _swap(self, kind: str, swap_id: int, verb: str) -> None:
+        try:
+            await self.ctx.lcu.request("POST", swap_uri(kind, swap_id, verb))
+        except LcuError as exc:
+            if exc.status != 404:
+                raise
+            # older/newer clients only offer the team builder variant
+            await self.ctx.lcu.request("POST", swap_uri(kind, swap_id, verb, TEAM_BUILDER_BASE))
+        log.info("Swap %s %s", kind, verb)
+
+    async def action_swap_request(self, payload: dict[str, Any]) -> None:
+        kind, entry = self._find_swap(payload, ("available",))
+        await self._swap(kind, entry["id"], "request")
+
+    async def action_swap_accept(self, payload: dict[str, Any]) -> None:
+        kind, entry = self._find_swap(payload, ("received",))
+        await self._swap(kind, entry["id"], "accept")
+
+    async def action_swap_decline(self, payload: dict[str, Any]) -> None:
+        kind, entry = self._find_swap(payload, ("received",))
+        await self._swap(kind, entry["id"], "decline")
+
+    async def action_swap_cancel(self, payload: dict[str, Any]) -> None:
+        kind, entry = self._find_swap(payload, ("sent",))
+        await self._swap(kind, entry["id"], "cancel")
 
     async def action_dodge(self, payload: dict[str, Any]) -> None:
         """Leave champ select. In queues this is a dodge (LP loss and queue lockout)."""

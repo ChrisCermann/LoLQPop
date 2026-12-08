@@ -120,6 +120,10 @@ def make_session(champ_ids: list[int]) -> dict[str, Any]:
         "actions": [ban_actions, *picks],
         "myTeam": my_team,
         "theirTeam": their_team,
+        # swaps with teammates (states are kept up to date in DemoLcu.update_swaps)
+        "trades": [{"id": 200 + c, "cellId": c, "state": "INVALID"} for c in (0, 1, 3, 4)],
+        "positionSwaps": [{"id": 300 + c, "cellId": c, "state": "AVAILABLE"} for c in (0, 1, 3, 4)],
+        "pickOrderSwaps": [],
     }
 
 
@@ -521,7 +525,69 @@ class DemoLcu:
             return
         left = max(0.0, self.turn_deadline - asyncio.get_running_loop().time())
         self.session["timer"]["adjustedTimeLeftInPhase"] = int(left * 1000)
+        self.update_swaps()
         await self.emit("/lol-champ-select/v1/session", copy.deepcopy(self.session))
+
+    def team_member(self, cell: int) -> dict:
+        return next(p for p in self.session["myTeam"] if p["cellId"] == cell)
+
+    def update_swaps(self) -> None:
+        """Like the client: champions can be traded once both have locked; roles until the picks are done."""
+        me = self.team_member(self.session["localPlayerCellId"])
+        final = self.session["timer"]["phase"] == "FINALIZATION"
+        for t in self.session.get("trades", []):
+            if t["state"] not in ("SENT", "RECEIVED"):
+                both = me["championId"] and self.team_member(t["cellId"])["championId"] and self.locked(t["cellId"]) and self.locked(me["cellId"])
+                t["state"] = "AVAILABLE" if both else "INVALID"
+        for t in self.session.get("positionSwaps", []):
+            if t["state"] not in ("SENT", "RECEIVED"):
+                t["state"] = "INVALID" if final else "AVAILABLE"
+
+    def locked(self, cell: int) -> bool:
+        if self.session.get("benchEnabled"):
+            return True
+        return any(a["type"] == "pick" and a["actorCellId"] == cell and a["completed"] for g in self.session["actions"] for a in g)
+
+    def do_swap(self, kind: str, cell: int) -> None:
+        a, b = self.team_member(self.session["localPlayerCellId"]), self.team_member(cell)
+        if kind == "trades":
+            a["championId"], b["championId"] = b["championId"], a["championId"]
+            a["selectedSkinId"] = a["championId"] * 1000
+            for g in self.session["actions"]:
+                for act in g:
+                    if act["type"] == "pick" and act["actorCellId"] in (a["cellId"], b["cellId"]):
+                        act["championId"] = a["championId"] if act["actorCellId"] == a["cellId"] else b["championId"]
+        else:
+            a["assignedPosition"], b["assignedPosition"] = b["assignedPosition"], a["assignedPosition"]
+
+    async def swap_request(self, path: str) -> None:
+        kind = "trades" if "/champion-swaps/" in path else "positionSwaps"
+        swap_id, verb = int(path.rsplit("/", 2)[1]), path.rsplit("/", 1)[1]
+        swap = next((t for t in self.session.get(kind, []) if t["id"] == swap_id), None)
+        if swap is None:
+            raise LcuError("Swap not found", 404)
+        if verb == "request":
+            swap["state"] = "SENT"
+
+            async def answer() -> None:  # the teammate says yes after a moment
+                await asyncio.sleep(2)
+                if self.session and swap["state"] == "SENT":
+                    self.do_swap(kind, swap["cellId"])
+                    swap["state"] = "ACCEPTED"
+                    await self.push_session()
+            asyncio.ensure_future(answer())
+        elif verb == "accept":
+            self.do_swap(kind, swap["cellId"])
+            swap["state"] = "ACCEPTED"
+        else:  # decline / cancel
+            swap["state"] = "AVAILABLE"
+        await self.push_session()
+
+    def offer_trade(self, kind: str, cell: int) -> None:
+        """A teammate asks me (once per champ select)."""
+        swap = next((t for t in self.session.get(kind, []) if t["cellId"] == cell), None)
+        if swap and swap["state"] == "AVAILABLE":
+            swap["state"] = "RECEIVED"
 
     def current_group(self) -> list[dict] | None:
         for group in self.session["actions"]:
@@ -549,10 +615,15 @@ class DemoLcu:
                 rest = [c for c in self.available() if c not in self.session["suggestions"]]
                 self.session["benchChampions"] = [{"championId": c, "isPriority": False} for c in random.sample(rest, 3)]
                 self.session["timer"]["phase"] = "FINALIZATION"
+                self.session["trades"] = [{"id": 200 + c, "cellId": c, "state": "AVAILABLE"} for c in (0, 1, 3, 4)]
+                self.session["positionSwaps"] = []
             self.start_turn(45)
-            for _ in range(90):
+            for i in range(90):
                 if not self.session:
                     break
+                if i == 10:
+                    self.update_swaps()
+                    self.offer_trade("trades", 3)  # a teammate wants my random champion
                 await asyncio.sleep(0.5)
                 await self.push_session()
             self.session = None
@@ -564,10 +635,13 @@ class DemoLcu:
         for a in self.session["actions"][0]:
             a["isInProgress"] = True
         self.start_turn(12)
-        for _ in range(24):
+        for i in range(24):
             if not self.session:
                 break
             await asyncio.sleep(0.5)
+            if i == 6:
+                self.update_swaps()
+                self.offer_trade("positionSwaps", 1)  # jungle wants my role
             await self.push_session()
         if self.session:
             self.session["timer"]["phase"] = "BAN_PICK"
@@ -575,9 +649,15 @@ class DemoLcu:
             group = self.current_group()
             if group is None:
                 self.session["timer"]["phase"] = "FINALIZATION"
-                self.start_turn(15)
-                await self.push_session()
-                await asyncio.sleep(15)
+                self.start_turn(20)
+                for i in range(40):
+                    if not self.session:
+                        break
+                    if i == 4:
+                        self.update_swaps()
+                        self.offer_trade("trades", 0)  # top wants my champion
+                    await asyncio.sleep(0.5)
+                    await self.push_session()
                 break
             for a in group:
                 a["isInProgress"] = not a["completed"]
@@ -657,6 +737,9 @@ class DemoLcu:
             return None
         if path == "/lol-champ-select/v1/skin-carousel-skins":
             return await asyncio.to_thread(self.skin_carousel, me["championId"] or me["championPickIntent"])
+        if "/champion-swaps/" in path or "/position-swaps/" in path:
+            await self.swap_request(path)
+            return None
         if path.startswith("/lol-champ-select/v1/session/bench/swap/"):
             new = int(path.rsplit("/", 1)[1])
             bench = self.session["benchChampions"]
@@ -775,6 +858,9 @@ async def main() -> None:
 
         async def lobby_invite(self, name: str, queue: str) -> None:
             print(f"(Demo) Push: {name} lädt dich zu {queue} ein")
+
+        async def swap_request(self, text: str) -> None:
+            print(f"(Demo) Push: {text}")
 
         async def game_result(self, text: tuple[str, str]) -> None:
             print(f"(Demo) Push: {text[0]} {text[1]}")

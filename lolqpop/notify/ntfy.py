@@ -23,6 +23,8 @@ class Notifier(Protocol):
 
     async def game_result(self, text: tuple[str, str]) -> None: ...
 
+    async def swap_request(self, text: str) -> None: ...
+
 
 class EventNotifier:
     """Texts of the notifications; subclasses only implement send()."""
@@ -48,6 +50,9 @@ class EventNotifier:
     async def lobby_invite(self, name: str, queue: str) -> None:
         mode = f" zu {queue}" if queue else ""
         await self.send("Einladung", f"{name} lädt dich{mode} ein. In der App annehmen oder ablehnen.", priority=4, tags=["envelope"])
+
+    async def swap_request(self, text: str) -> None:
+        await self.send("Tauschanfrage", text + " In der App annehmen oder ablehnen.", priority=4, tags=["arrows_counterclockwise"])
 
     async def game_result(self, text: tuple[str, str]) -> None:
         title, message = text
@@ -78,6 +83,9 @@ class MultiNotifier:
 
     async def lobby_invite(self, name: str, queue: str) -> None:
         await self._all("lobby_invite", name, queue)
+
+    async def swap_request(self, text: str) -> None:
+        await self._all("swap_request", text)
 
     async def game_result(self, text: tuple[str, str]) -> None:
         await self._all("game_result", text)

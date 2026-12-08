@@ -82,6 +82,7 @@ const app = {
   lastReadyActive: false,
   lastChampActive: false,
   chatSeen: new Set(), // ids of chat messages already seen
+  swapSeen: new Set(), // incoming swap requests already announced (vibration)
   eogClosed: null, // game id whose result screen was closed
   tab: "pick", // champ select tab: pick | teams | runes
   runesOpen: false, // rune view outside of champ select
@@ -273,7 +274,10 @@ function renderReady(rc) {
 function stripSlot(p) {
   const pos = POSITIONS[p.position] || "";
   const img = p.champion_id ? `<img src="${champIcon(p.champion_id)}" alt="">` : "";
-  const cls = ["ss", p.acting && "acting", p.is_me && "me", p.locked && "locked", p.intent && "intent"].filter(Boolean).join(" ");
+  const canSwap = Object.values(p.swaps || {}).includes("available");
+  const cls = ["ss", p.acting && "acting", p.is_me && "me", p.locked && "locked", p.intent && "intent", canSwap && "can-swap"]
+    .filter(Boolean)
+    .join(" ");
   return `<div class="${cls}" title="${escapeHtml(p.name || "")}">${img}<span>${p.is_me ? "Du" : escapeHtml(pos)}</span></div>`;
 }
 
@@ -402,8 +406,67 @@ function overviewCard(p, ally, cs) {
       <div class="ov-champ-name">${escapeHtml(champ ? champ.name : "–")}</div>
       <div class="ov-sub">${escapeHtml([pos, who].filter(Boolean).join(" · "))}</div>
       <div class="ov-status">${status}</div>
+      ${ally ? swapButtons(p) : ""}
     </div>
     <div class="ov-spells">${spells}</div></div>`;
+}
+
+// --- swap requests ---------------------------------------------------------------
+
+const SWAP_LABELS = { champion: "⇄ Champion", position: "⇄ Rolle" };
+
+// Buttons on a teammate's card: offer a swap, or withdraw my request
+function swapButtons(p) {
+  const swaps = p.swaps || {};
+  const html = Object.keys(SWAP_LABELS)
+    .map((kind) => {
+      if (swaps[kind] === "available") {
+        return `<button type="button" class="chip swap-chip" data-swap-request="${kind}" data-cell="${p.cell_id}">${SWAP_LABELS[kind]}</button>`;
+      }
+      if (swaps[kind] === "sent") return `<span class="swap-sent">${kind === "champion" ? "Champion" : "Rolle"}: angefragt …</span>`;
+      return "";
+    })
+    .join("");
+  return html ? `<div class="ov-swaps">${html}</div>` : "";
+}
+
+function swapText(req, cs) {
+  const other = cs.my_team.find((p) => p.cell_id === req.cell_id) || {};
+  const champ = app.champsById.get(other.champion_id);
+  const name = champ ? champ.name : other.name || "Mitspieler";
+  const mine = app.champsById.get(cs.me.champion_id);
+  const pos = (code) => POSITIONS[code] || code || "?";
+  if (req.kind === "champion") {
+    return req.state === "received"
+      ? `<b>${escapeHtml(name)}</b> möchte tauschen: du bekommst <b>${escapeHtml(name)}</b>${mine ? `, gibst ${escapeHtml(mine.name)}` : ""}.`
+      : `Champion-Tausch mit <b>${escapeHtml(name)}</b> angefragt …`;
+  }
+  return req.state === "received"
+    ? `<b>${escapeHtml(name)}</b> möchte die Rolle tauschen: du spielst <b>${escapeHtml(pos(other.position))}</b> statt ${escapeHtml(pos(cs.me.position))}.`
+    : `Rollen-Tausch mit <b>${escapeHtml(name)}</b> (${escapeHtml(pos(other.position))}) angefragt …`;
+}
+
+function renderSwapBar(cs) {
+  const requests = cs.swap_requests || [];
+  $("swap-bar").classList.toggle("hidden", !requests.length);
+  setHtml(
+    $("swap-bar"),
+    requests
+      .map((req) => {
+        const data = `data-kind="${req.kind}" data-swap="${req.id}"`;
+        const buttons =
+          req.state === "received"
+            ? `<button type="button" class="chip" data-swap-action="decline" ${data}>Ablehnen</button>
+               <button type="button" class="chip active" data-swap-action="accept" ${data}>Annehmen</button>`
+            : `<button type="button" class="chip" data-swap-action="cancel" ${data}>Zurückziehen</button>`;
+        return `<div class="swap-req ${req.state}"><span class="swap-text">⇄ ${swapText(req, cs)}</span><span class="swap-buttons">${buttons}</span></div>`;
+      })
+      .join("")
+  );
+  // vibrate once per new incoming request
+  const incoming = requests.filter((r) => r.state === "received").map((r) => `${r.kind}-${r.id}`);
+  if (incoming.some((key) => !app.swapSeen.has(key)) && navigator.vibrate) navigator.vibrate([150, 80, 150]);
+  app.swapSeen = new Set(incoming);
 }
 
 function renderOverview(cs) {
@@ -422,6 +485,7 @@ function startChampSelect() {
   app.favsOpen = false;
   app.pushOpen = false;
   app.chatSeen = new Set();
+  app.swapSeen = new Set();
   if (window.runesUI) runesUI.closeEditor();
   if (app.tab !== "pick") setTab("pick", false);
   window.scrollTo(0, 0);
@@ -486,6 +550,7 @@ function renderChamp(cs) {
 
   renderTeamStrip(cs);
   renderOverview(cs);
+  renderSwapBar(cs);
 
   // Selection: reset the local choice when the action changes, otherwise follow the server
   const actionKey = action ? action.id : me.can_set_intent ? "intent" : null;
@@ -926,6 +991,22 @@ function renderTurnAlert(cs, left) {
 $("btn-accept").addEventListener("click", () => send("ready_check", "accept"));
 for (const btn of document.querySelectorAll(".tab")) btn.addEventListener("click", () => setTab(btn.dataset.tab));
 $("turn-alert").addEventListener("click", () => setTab("pick"));
+// a teammate with ⇄ in the strip: the swap buttons are on the teams tab
+$("team-strip").addEventListener("click", () => setTab("teams"));
+$("overview-ally").addEventListener("click", async (ev) => {
+  const btn = ev.target.closest("[data-swap-request]");
+  if (!btn) return;
+  btn.disabled = true;
+  const result = await send("champ_select", "swap_request", { kind: btn.dataset.swapRequest, cell_id: Number(btn.dataset.cell) });
+  if (result.ok) toast("Anfrage gesendet.", "info");
+  else btn.disabled = false;
+});
+$("swap-bar").addEventListener("click", async (ev) => {
+  const btn = ev.target.closest("[data-swap-action]");
+  if (!btn) return;
+  btn.disabled = true;
+  await send("champ_select", "swap_" + btn.dataset.swapAction, { kind: btn.dataset.kind, swap_id: Number(btn.dataset.swap) });
+});
 $("btn-open-runes").addEventListener("click", () => {
   app.runesOpen = true;
   render();

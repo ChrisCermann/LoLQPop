@@ -555,3 +555,21 @@ body.rune-editing .view.champ { padding-bottom: calc(24px + var(--safe-bottom));
 .ss.me span { color: var(--gold-hi); font-weight: 700; }
 .strip-bans { display: flex; gap: 2px; flex-wrap: wrap; min-width: 0; }
 .strip-bans img { width: 18px; height: 18px; border-radius: 4px; filter: grayscale(1) brightness(.7); }
+
+/* --- swap requests (champion / role) --- */
+.ov-swaps { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.swap-chip { padding: 6px 10px; font-size: 13px; }
+.swap-sent { font-size: 12px; color: var(--gold-hi); }
+.swap-bar { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.swap-bar.hidden { display: none; }
+.swap-req {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 12px;
+  background: #102033; border: 1px solid var(--ally); font-size: 14px;
+}
+.swap-req.received { animation: turn-alert-pulse 1.4s ease-in-out 3; border-color: var(--gold); background: #2a2210; }
+.swap-text { flex: 1 1 180px; }
+.swap-buttons { display: flex; gap: 6px; margin-left: auto; }
+.ss.can-swap::after {
+  content: "⇄"; position: absolute; top: 1px; right: 1px; width: 15px; height: 15px; border-radius: 50%;
+  background: var(--ally); color: #fff; font-size: 10px; line-height: 15px; text-align: center;  /* inside: .ss clips overflow */
+}
