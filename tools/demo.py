@@ -123,7 +123,7 @@ def make_session(champ_ids: list[int]) -> dict[str, Any]:
         # swaps with teammates (states are kept up to date in DemoLcu.update_swaps)
         "trades": [{"id": 200 + c, "cellId": c, "state": "INVALID"} for c in (0, 1, 3, 4)],
         "positionSwaps": [{"id": 300 + c, "cellId": c, "state": "AVAILABLE"} for c in (0, 1, 3, 4)],
-        "pickOrderSwaps": [],
+        "pickOrderSwaps": [{"id": 400 + c, "cellId": c, "state": "AVAILABLE"} for c in (0, 1, 3, 4)],
     }
 
 
@@ -542,6 +542,13 @@ class DemoLcu:
         for t in self.session.get("positionSwaps", []):
             if t["state"] not in ("SENT", "RECEIVED"):
                 t["state"] = "INVALID" if final else "AVAILABLE"
+        for t in self.session.get("pickOrderSwaps", []):
+            if t["state"] not in ("SENT", "RECEIVED"):  # only while both picks are still to come
+                t["state"] = "AVAILABLE" if self.pick_is_open(me["cellId"]) and self.pick_is_open(t["cellId"]) else "INVALID"
+
+    def pick_is_open(self, cell: int) -> bool:
+        return any(a["type"] == "pick" and a["actorCellId"] == cell and not a["completed"] and not a["isInProgress"]
+                   for g in self.session["actions"] for a in g)
 
     def locked(self, cell: int) -> bool:
         if self.session.get("benchEnabled"):
@@ -557,11 +564,17 @@ class DemoLcu:
                 for act in g:
                     if act["type"] == "pick" and act["actorCellId"] in (a["cellId"], b["cellId"]):
                         act["championId"] = a["championId"] if act["actorCellId"] == a["cellId"] else b["championId"]
+        elif kind == "pickOrderSwaps":
+            other = {a["cellId"]: b["cellId"], b["cellId"]: a["cellId"]}
+            for g in self.session["actions"]:
+                for act in g:
+                    if act["type"] == "pick" and act["actorCellId"] in other:
+                        act["actorCellId"] = other[act["actorCellId"]]
         else:
             a["assignedPosition"], b["assignedPosition"] = b["assignedPosition"], a["assignedPosition"]
 
     async def swap_request(self, path: str) -> None:
-        kind = "trades" if "/champion-swaps/" in path else "positionSwaps"
+        kind = "trades" if "/champion-swaps/" in path else "pickOrderSwaps" if "/pick-order-swaps/" in path else "positionSwaps"
         swap_id, verb = int(path.rsplit("/", 2)[1]), path.rsplit("/", 1)[1]
         swap = next((t for t in self.session.get(kind, []) if t["id"] == swap_id), None)
         if swap is None:
@@ -616,7 +629,7 @@ class DemoLcu:
                 self.session["benchChampions"] = [{"championId": c, "isPriority": False} for c in random.sample(rest, 3)]
                 self.session["timer"]["phase"] = "FINALIZATION"
                 self.session["trades"] = [{"id": 200 + c, "cellId": c, "state": "AVAILABLE"} for c in (0, 1, 3, 4)]
-                self.session["positionSwaps"] = []
+                self.session["positionSwaps"] = self.session["pickOrderSwaps"] = []
             self.start_turn(45)
             for i in range(90):
                 if not self.session:
@@ -642,6 +655,9 @@ class DemoLcu:
             if i == 6:
                 self.update_swaps()
                 self.offer_trade("positionSwaps", 1)  # jungle wants my role
+            if i == 14:
+                self.update_swaps()
+                self.offer_trade("pickOrderSwaps", 4)  # support wants to pick earlier
             await self.push_session()
         if self.session:
             self.session["timer"]["phase"] = "BAN_PICK"
@@ -737,7 +753,7 @@ class DemoLcu:
             return None
         if path == "/lol-champ-select/v1/skin-carousel-skins":
             return await asyncio.to_thread(self.skin_carousel, me["championId"] or me["championPickIntent"])
-        if "/champion-swaps/" in path or "/position-swaps/" in path:
+        if any(f"/{name}-swaps/" in path for name in ("champion", "position", "pick-order")):
             await self.swap_request(path)
             return None
         if path.startswith("/lol-champ-select/v1/session/bench/swap/"):

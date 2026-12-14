@@ -404,7 +404,7 @@ function overviewCard(p, ally, cs) {
   return `<div class="ov-card${p.acting ? " acting" : ""}${p.is_me ? " me" : ""}">${icon}
     <div class="ov-meta">
       <div class="ov-champ-name">${escapeHtml(champ ? champ.name : "–")}</div>
-      <div class="ov-sub">${escapeHtml([pos, who].filter(Boolean).join(" · "))}</div>
+      <div class="ov-sub">${escapeHtml([pos, who, ally && p.pick_order ? `${p.pick_order}. Pick` : ""].filter(Boolean).join(" · "))}</div>
       <div class="ov-status">${status}</div>
       ${ally ? swapButtons(p) : ""}
     </div>
@@ -413,7 +413,8 @@ function overviewCard(p, ally, cs) {
 
 // --- swap requests ---------------------------------------------------------------
 
-const SWAP_LABELS = { champion: "⇄ Champion", position: "⇄ Rolle" };
+const SWAP_LABELS = { champion: "⇄ Champion", position: "⇄ Rolle", pick_order: "⇄ Pick" };
+const SWAP_SENT = { champion: "Champion", position: "Rolle", pick_order: "Pick" };
 
 // Buttons on a teammate's card: offer a swap, or withdraw my request
 function swapButtons(p) {
@@ -423,7 +424,7 @@ function swapButtons(p) {
       if (swaps[kind] === "available") {
         return `<button type="button" class="chip swap-chip" data-swap-request="${kind}" data-cell="${p.cell_id}">${SWAP_LABELS[kind]}</button>`;
       }
-      if (swaps[kind] === "sent") return `<span class="swap-sent">${kind === "champion" ? "Champion" : "Rolle"}: angefragt …</span>`;
+      if (swaps[kind] === "sent") return `<span class="swap-sent">${SWAP_SENT[kind]}: angefragt …</span>`;
       return "";
     })
     .join("");
@@ -440,6 +441,12 @@ function swapText(req, cs) {
     return req.state === "received"
       ? `<b>${escapeHtml(name)}</b> möchte tauschen: du bekommst <b>${escapeHtml(name)}</b>${mine ? `, gibst ${escapeHtml(mine.name)}` : ""}.`
       : `Champion-Tausch mit <b>${escapeHtml(name)}</b> angefragt …`;
+  }
+  if (req.kind === "pick_order") {
+    const me = cs.my_team.find((p) => p.is_me) || {};
+    return req.state === "received"
+      ? `<b>${escapeHtml(name)}</b> möchte die Pick-Reihenfolge tauschen: du pickst als <b>${other.pick_order || "?"}.</b> statt als ${me.pick_order || "?"}.`
+      : `Pick-Tausch mit <b>${escapeHtml(name)}</b> (${other.pick_order || "?"}. Pick) angefragt …`;
   }
   return req.state === "received"
     ? `<b>${escapeHtml(name)}</b> möchte die Rolle tauschen: du spielst <b>${escapeHtml(pos(other.position))}</b> statt ${escapeHtml(pos(cs.me.position))}.`

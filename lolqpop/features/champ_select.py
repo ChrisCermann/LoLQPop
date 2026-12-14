@@ -37,8 +37,13 @@ QUIT_URI = "/lol-lobby-team-builder/champ-select/v1/session/quit"
 # After leaving, check this many times (delay LOCK_CONFIRM_DELAY) whether champ select is really over
 LEAVE_CONFIRM_CHECKS = 6
 ASSET_PREFIX = "/lol-game-data/assets/"
-# Swap requests with teammates: session list -> endpoint name (champion trade, role swap)
-SWAP_KINDS = {"champion": ("trades", "champion-swaps"), "position": ("positionSwaps", "position-swaps")}
+# Swap requests with teammates: kind -> (session list, endpoint name)
+SWAP_KINDS = {
+    "champion": ("trades", "champion-swaps"),
+    "position": ("positionSwaps", "position-swaps"),
+    "pick_order": ("pickOrderSwaps", "pick-order-swaps"),
+}
+SWAP_NAMES = {"champion": "Champion-Tausch", "position": "Rollen-Tausch", "pick_order": "Tausch der Pick-Reihenfolge"}
 SWAP_VERBS = ("request", "accept", "decline", "cancel")
 TEAM_BUILDER_BASE = "/lol-lobby-team-builder/champ-select/v1"
 MAX_FAVORITES = 30
@@ -236,11 +241,11 @@ def swap_uri(kind: str, swap_id: int, verb: str, base: str = BASE) -> str:
 def build_swaps(session: dict[str, Any]) -> dict[str, dict[str, dict[str, Any]]]:
     """kind -> {cell id -> {"id", "state"}} with lowercase states (available, sent, received, busy, ...).
 
-    In bench modes (ARAM, also Mayhem) there are no roles, so only champion trades count.
+    In bench modes (ARAM, also Mayhem) there are no roles and no pick order, so only champion trades count.
     """
     result: dict[str, dict[str, dict[str, Any]]] = {}
     for kind, (field, _) in SWAP_KINDS.items():
-        if kind == "position" and is_bench_mode(session):
+        if kind != "champion" and is_bench_mode(session):
             result[kind] = {}
             continue
         entries = {}
@@ -249,6 +254,14 @@ def build_swaps(session: dict[str, Any]) -> dict[str, dict[str, dict[str, Any]]]
                 entries[str(swap["cellId"])] = {"id": swap["id"], "state": str(swap.get("state") or "").lower()}
         result[kind] = entries
     return result
+
+
+def pick_order(session: dict[str, Any]) -> dict[Any, int]:
+    """cell id -> when this teammate picks (1 = first of my team); empty in modes without turns."""
+    if is_bench_mode(session):
+        return {}
+    cells = [a.get("actorCellId") for a in flatten_actions(session) if a.get("type") == "pick" and a.get("isAllyAction")]
+    return {cell: i for i, cell in enumerate(dict.fromkeys(cells), 1)}
 
 
 def build_view(session: dict[str, Any]) -> dict[str, Any]:
@@ -267,7 +280,9 @@ def build_view(session: dict[str, Any]) -> dict[str, Any]:
     their_team = [_player(p, local, locked_cells, acting_cells, False, bench) for p in session.get("theirTeam") or []]
     me = next((p for p in my_team if p["is_me"]), None)
     swaps = build_swaps(session)
+    order = pick_order(session)
     for p in my_team:
+        p["pick_order"] = order.get(p["cell_id"], 0)
         cell = str(p["cell_id"])
         p["swaps"] = {kind: swaps[kind].get(cell, {}).get("state", "") for kind in SWAP_KINDS} if not p["is_me"] else {}
     # requests waiting for my answer (received) or for the other player's (sent)
@@ -427,6 +442,8 @@ class ChampSelectFeature(Feature):
             who = champion.name if champion else other.get("name") or "Ein Mitspieler"
             if req["kind"] == "champion":
                 text = f"{who} möchte Champions tauschen."
+            elif req["kind"] == "pick_order":
+                text = f"{who} möchte die Pick-Reihenfolge tauschen (du wärst {other.get('pick_order') or '?'}. Pick)."
             else:
                 text = f"{who} möchte die Rolle tauschen ({POSITION_NAMES.get(other.get('position', ''), other.get('position', '') or '?')})."
             self.spawn(self.ctx.notifier.swap_request(text))
@@ -718,8 +735,7 @@ class ChampSelectFeature(Feature):
         else:
             entry = swaps.get(str(int_arg(payload, "cell_id")))
         if entry is None or entry["state"] not in states:
-            what = "Champion-Tausch" if kind == "champion" else "Rollen-Tausch"
-            raise ActionError(f"Dieser {what} ist gerade nicht möglich.")
+            raise ActionError(f"Dieser {SWAP_NAMES[kind]} ist gerade nicht möglich.")
         return kind, entry
 
     async def _swap(self, kind: str, swap_id: int, verb: str) -> None:

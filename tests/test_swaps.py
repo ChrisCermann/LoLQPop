@@ -6,12 +6,12 @@ from .fakes import event, make_controller
 from .test_champ_select import AHRI, JINX, pick_phase_session
 
 
-def swap_session(trade_state="AVAILABLE", position_state="AVAILABLE", bench=False):
+def swap_session(trade_state="AVAILABLE", position_state="AVAILABLE", pick_state="AVAILABLE", bench=False):
     s = pick_phase_session(hovered=AHRI)
     s["myTeam"][1]["championId"] = AHRI  # me (cell 2): Ahri, ally (cell 0): Jinx
     s["trades"] = [{"id": 7, "cellId": 0, "state": trade_state}]
     s["positionSwaps"] = [{"id": 8, "cellId": 0, "state": position_state}]
-    s["pickOrderSwaps"] = []
+    s["pickOrderSwaps"] = [{"id": 9, "cellId": 0, "state": pick_state}]
     if bench:
         s["benchEnabled"] = True
     return s
@@ -31,14 +31,16 @@ async def started(session):
 def test_view_shows_swap_options_per_teammate():
     view = build_view(swap_session())
     ally, me = view["my_team"]
-    assert ally["swaps"] == {"champion": "available", "position": "available"}
+    assert ally["swaps"] == {"champion": "available", "position": "available", "pick_order": "available"}
+    assert (ally["pick_order"], me["pick_order"]) == (1, 2)
     assert me["swaps"] == {}
     assert view["swap_requests"] == []
 
 
-def test_aram_has_no_role_swaps():
+def test_aram_only_trades_champions():
     view = build_view(swap_session(bench=True))
-    assert view["my_team"][0]["swaps"]["position"] == ""
+    assert view["my_team"][0]["swaps"] == {"champion": "available", "position": "", "pick_order": ""}
+    assert view["my_team"][0]["pick_order"] == 0
 
 
 async def test_request_and_cancel_champion_swap():
@@ -76,3 +78,14 @@ async def test_unavailable_swap_is_refused():
     result = await controller.run_action("champ_select", "swap_request", {"kind": "champion", "cell_id": 0})
     assert result == {"ok": False, "error": "Dieser Champion-Tausch ist gerade nicht möglich."}
     assert (await controller.run_action("champ_select", "swap_request", {"kind": "pick", "cell_id": 0}))["ok"] is False
+
+
+async def test_pick_order_swap_request_and_incoming():
+    controller, lcu, notifier, feature = await started(swap_session())
+    assert (await controller.run_action("champ_select", "swap_request", {"kind": "pick_order", "cell_id": 0}))["ok"] is True
+    assert lcu.calls_to("POST", "/lol-champ-select/v1/session/pick-order-swaps/9/request") == [None]
+    await feature.on_event(event(SESSION_URI, swap_session(pick_state="RECEIVED"), "Update"))
+    await asyncio.sleep(0)
+    assert notifier.swap_requests == ["Jinx möchte die Pick-Reihenfolge tauschen (du wärst 1. Pick)."]
+    assert (await controller.run_action("champ_select", "swap_accept", {"kind": "pick_order", "swap_id": 9}))["ok"] is True
+    assert lcu.calls_to("POST", swap_uri("pick_order", 9, "accept")) == [None]
