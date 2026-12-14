@@ -13,6 +13,8 @@ log = logging.getLogger(__name__)
 
 CHAMPION_SUMMARY = "/lol-game-data/assets/v1/champion-summary.json"
 SUMMONER_SPELLS = "/lol-game-data/assets/v1/summoner-spells.json"
+# champion id -> {"recommendedPositions": ["MIDDLE", "UTILITY"]}
+CHAMPION_POSITIONS = "/lol-perks/v1/recommended-champion-positions"
 RUNE_STYLES = "/lol-perks/v1/styles"
 RUNE_PERKS = "/lol-perks/v1/perks"
 STAT_MOD_SLOT = "kStatMod"
@@ -92,6 +94,7 @@ class GameData:
         self.spells: dict[int, Spell] = {}
         self.rune_styles: dict[int, RuneStyle] = {}
         self.perks: dict[int, Perk] = {}
+        self.positions: dict[int, list[str]] = {}  # champion id -> roles like "top", "utility"
         self.version = 0  # bumped on every reload so browsers refetch
 
     @property
@@ -112,7 +115,27 @@ class GameData:
             log.warning("Could not load rune data: %s", exc.message)
             styles, perks = [], []
         self.set_rune_data(styles, perks)
+        await self.load_positions(lcu)
         self.set_data(champions, spells)
+
+    async def load_positions(self, lcu: LcuApi) -> bool:
+        """Roles per champion; a freshly started client may not have them yet (then False)."""
+        try:
+            raw = await lcu.request("GET", CHAMPION_POSITIONS)
+        except LcuError as exc:
+            log.info("Could not load champion positions: %s", exc.message)
+            return False
+        self.positions = {
+            int(champ_id): [str(p).lower() for p in entry.get("recommendedPositions") or []]
+            for champ_id, entry in (raw.items() if isinstance(raw, dict) else [])
+            if str(champ_id).isdigit() and isinstance(entry, dict)
+        }
+        return bool(self.positions)
+
+    async def ensure_positions(self, lcu: LcuApi) -> None:
+        """Load the roles later if they were missing when the client started."""
+        if not self.positions and await self.load_positions(lcu):
+            self.version += 1
 
     def set_rune_data(self, styles: Any, perks: Any) -> None:
         self.rune_styles = {}
@@ -174,7 +197,7 @@ class GameData:
         return {
             "version": self.version,
             "champions": [
-                {"id": c.id, "name": c.name, "alias": c.alias, "icon": c.icon, "variant": c.variant}
+                {"id": c.id, "name": c.name, "alias": c.alias, "icon": c.icon, "variant": c.variant, "positions": self.positions.get(c.id, [])}
                 for c in sorted(self.champions.values(), key=lambda c: c.name)
             ],
             "favorites": self.resolve_favorites(favorites),

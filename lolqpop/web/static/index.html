@@ -222,8 +222,8 @@
       <div class="timebar"><div id="cs-timebar" class="timebar-fill"></div></div>
       <!-- compact teams, always visible on the pick tab -->
       <div id="team-strip" class="team-strip">
-        <div class="strip-row"><span class="strip-label ally">Team</span><div id="strip-ally" class="strip-slots"></div><div id="strip-bans-ally" class="strip-bans"></div></div>
-        <div id="strip-enemy-row" class="strip-row"><span class="strip-label enemy">Gegner</span><div id="strip-enemy" class="strip-slots"></div><div id="strip-bans-enemy" class="strip-bans"></div></div>
+        <div id="strip-ally" class="strip-slots ally" aria-label="Dein Team – antippen zum Tauschen"></div>
+        <div id="strip-enemy" class="strip-slots enemy" aria-label="Gegner"></div>
       </div>
       <nav class="tabs" role="tablist">
         <button class="tab active" type="button" data-tab="pick">Auswahl</button>
@@ -259,7 +259,7 @@
       <div id="aram-bench" class="aram-bench"></div>
     </div>
 
-    <div id="ban-banner" class="ban-banner hidden">🚫 <b>Bann-Phase:</b> Tippe den Champion an, den niemand spielen soll – dann unten „Bannen“.</div>
+    <div id="ban-banner" class="ban-banner hidden">Champion antippen, dann unten „Bannen“.</div>
     <p id="grid-hint" class="grid-hint hidden"></p>
 
     <!-- Skins for my champion: after lock-in, in ARAM below the bench -->
@@ -284,6 +284,14 @@
     <div class="search-row">
       <input id="search" type="search" placeholder="Champion suchen …" autocomplete="off" autocapitalize="off" spellcheck="false">
       <button id="btn-only-available" class="chip active" type="button" title="Nur verfügbare">✓ verfügbar</button>
+    </div>
+    <div id="role-filter" class="role-filter" role="group" aria-label="Nach Rolle filtern">
+      <button type="button" class="role active" data-role="">Alle</button>
+      <button type="button" class="role" data-role="top">Top</button>
+      <button type="button" class="role" data-role="jungle">Jungle</button>
+      <button type="button" class="role" data-role="middle">Mid</button>
+      <button type="button" class="role" data-role="bottom">Bot</button>
+      <button type="button" class="role" data-role="utility">Support</button>
     </div>
     <div id="grid" class="grid"></div>
     </div>

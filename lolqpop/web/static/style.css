@@ -522,7 +522,7 @@ body.rune-editing .view.champ { padding-bottom: calc(24px + var(--safe-bottom));
 @keyframes ban-pulse { 50% { background: linear-gradient(180deg, #4a1422, var(--bg)); } }
 .cs-turn.my-ban { color: #ff8592; }
 .ban-banner {
-  margin: 4px 10px 8px; padding: 10px 12px; border-radius: 2px;
+  margin: 4px 10px 8px; padding: 6px 12px; border-radius: 2px;
   background: #2c0f18; border: 1px solid var(--red); color: #ffd9dd; font-size: 14px;
 }
 
@@ -535,30 +535,45 @@ body.rune-editing .view.champ { padding-bottom: calc(24px + var(--safe-bottom));
 }
 .champ-btn.taken[data-taken="Gebannt"]::after { color: #ff8592; border-color: var(--red); }
 
-/* --- compact team strip (pick tab) --- */
-.team-strip { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
-.strip-row { display: flex; align-items: center; gap: 6px; }
-.strip-label { width: 44px; flex: none; font-size: 10px; text-transform: uppercase; letter-spacing: .05em; font-weight: 700; }
-.strip-label.ally { color: var(--ally); }
-.strip-label.enemy { color: var(--enemy); }
-.strip-slots { display: flex; gap: 4px; flex: none; }
-.ss {
-  position: relative; width: 36px; height: 36px; border-radius: 2px; background: var(--panel-2);
-  border: 2px solid transparent; overflow: hidden; flex: none;
+/* --- team strip (pick tab): five columns per team, each ban above its player --- */
+.team-strip { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; max-width: 460px; }
+.strip-slots { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+.ss-col { display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 0; }
+.ss-ban { position: relative; width: 30px; height: 30px; border: 1px solid var(--line); background: rgba(16, 39, 58, .4); }
+.ss-ban img { width: 100%; height: 100%; display: block; filter: grayscale(.45) brightness(.9); }
+.ss-ban:has(img) { border-color: var(--red); }
+.ss-ban:has(img)::after {
+  content: ""; position: absolute; inset: 0;
+  background: linear-gradient(to top right, transparent 47.5%, var(--red) 47.5%, var(--red) 52.5%, transparent 52.5%);
 }
-.ss img { width: 100%; height: 100%; display: block; }
+.no-bans .ss-ban { display: none; }
+.ss {
+  position: relative; width: 100%; height: 56px; padding: 0; background: var(--panel-2);
+  border: 1px solid var(--line); border-bottom: 2px solid var(--ally); border-radius: 2px; overflow: hidden;
+}
+.enemy .ss { border-bottom-color: var(--enemy); }
+.ss img { width: 100%; height: 100%; display: block; object-fit: cover; object-position: 50% 25%; }
 .ss.intent img { opacity: .45; }
 .ss:not(.locked) img { filter: saturate(.6); }
-.ss.acting { border-color: var(--gold-hi); box-shadow: 0 0 8px rgba(240, 215, 155, .6); }
-.ss.me { border-color: var(--ally); }
-.ss.me.acting { border-color: var(--gold-hi); }
+.ss.me { border-color: var(--gold); }
+.ss.acting { border-color: var(--gold-hi); box-shadow: 0 0 10px rgba(240, 215, 155, .55); }
 .ss span {
-  position: absolute; left: 0; right: 0; bottom: 0; font-size: 8px; line-height: 10px; text-align: center;
-  background: rgba(1, 10, 19, .75); color: var(--muted); text-transform: uppercase;
+  position: absolute; left: 0; right: 0; bottom: 0; font-size: 11px; line-height: 15px; text-align: center;
+  background: rgba(1, 10, 19, .78); color: var(--text);
 }
+.ss span:empty { display: none; }
 .ss.me span { color: var(--gold-hi); font-weight: 700; }
-.strip-bans { display: flex; gap: 2px; flex-wrap: wrap; min-width: 0; }
-.strip-bans img { width: 18px; height: 18px; border-radius: 2px; filter: grayscale(1) brightness(.7); }
+.swap-item span:first-child { display: flex; flex-direction: column; gap: 2px; }
+.swap-item small { font-size: 13px; color: var(--muted); }
+.swap-item b { color: var(--gold-hi); }
+.swap-item:disabled b { color: var(--muted); }
+.swap-item:disabled { background: none; }
+
+/* --- role filter of the champion grid --- */
+.role-filter { display: flex; margin: 0 10px 8px; border: 1px solid var(--line); }
+.role { flex: 1 1 auto; padding: 10px 2px; border: 0; border-left: 1px solid var(--line); background: var(--panel); color: var(--muted); font-size: 14px; }
+.role:first-child { border-left: 0; }
+.role.active { background: #1d190f; color: var(--gold-hi); font-weight: 700; box-shadow: inset 0 -2px 0 var(--gold); }
 
 /* --- swap requests (champion / role) --- */
 .ov-swaps { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
@@ -574,8 +589,8 @@ body.rune-editing .view.champ { padding-bottom: calc(24px + var(--safe-bottom));
 .swap-text { flex: 1 1 180px; }
 .swap-buttons { display: flex; gap: 6px; margin-left: auto; }
 .ss.can-swap::after {
-  content: "⇄"; position: absolute; top: 1px; right: 1px; width: 15px; height: 15px; border-radius: 50%;
-  background: var(--ally); color: #fff; font-size: 10px; line-height: 15px; text-align: center;  /* inside: .ss clips overflow */
+  content: "⇄"; position: absolute; top: 2px; right: 2px; width: 17px; height: 17px; border-radius: 50%;
+  background: var(--ally); color: #fff; font-size: 11px; line-height: 17px; text-align: center;  /* inside: .ss clips overflow */
 }
 
 /* --- League look: surfaces and buttons ------------------------------------------ */
@@ -625,7 +640,7 @@ input::placeholder { color: var(--muted); opacity: .8; }
 .tab.active { background: none; color: var(--gold-hi); border-bottom-color: var(--gold); }
 .badge { top: 0; right: 2px; }
 
-.champ-btn img, .ss, .ov-champ, .skin { border-color: var(--line); }
+.champ-btn img, .ov-champ, .skin { border-color: var(--line); }
 .champ-btn img { border-width: 1px; }
 .champ-btn.fav img { border-color: var(--gold-lo); }
 .champ-btn.selected img { border-color: var(--gold-hi); box-shadow: 0 0 0 1px var(--gold-hi), 0 0 14px rgba(240, 215, 155, .5); }
@@ -707,3 +722,8 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--gold-hi); outli
 .swap-buttons .chip { padding: 11px 16px; font-weight: 700; }
 .swap-buttons .chip.active { color: #d9fbf6; border-color: var(--teal); background: linear-gradient(180deg, #0b4650, #062530); }
 .swap-chip { padding: 9px 12px; }
+/* one line per request: the champions below stay visible while I ban or pick */
+.swap-req { flex-wrap: nowrap; padding: 5px 5px 5px 10px; font-size: 13px; line-height: 1.25; }
+.swap-text { flex: 1 1 auto; min-width: 0; }
+.swap-req.received .swap-buttons .chip { width: 46px; height: 42px; padding: 0; font-size: 19px; }
+.swap-buttons .swap-no { color: var(--red); border-color: rgba(232, 64, 87, .6); }

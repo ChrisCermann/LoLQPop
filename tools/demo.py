@@ -46,6 +46,8 @@ FALLBACK_CHAMPS = [
     {"id": 157, "name": "Yasuo", "alias": "Yasuo"},
     {"id": 412, "name": "Thresh", "alias": "Thresh"},
 ]
+FALLBACK_POSITIONS = {str(i): {"recommendedPositions": p} for i, p in {
+    103: ["MIDDLE"], 222: ["BOTTOM"], 99: ["MIDDLE", "UTILITY"], 238: ["MIDDLE"], 157: ["MIDDLE", "TOP"], 412: ["UTILITY"]}.items()}
 FALLBACK_QUEUES = [
     {"id": i, "description": n, "queueAvailability": "Available", "isVisible": True, "isCustom": False, "category": "PvP",
      "gameSelectModeGroup": g, "gameSelectCategory": "kPvP", "showPositionSelector": pos}
@@ -174,6 +176,8 @@ class DemoLcu:
     async def request(self, method: str, path: str, body: Any = None) -> Any:
         if path == "/lol-game-data/assets/v1/champion-summary.json":
             return self.champs
+        if path == "/lol-perks/v1/recommended-champion-positions":
+            return self._load_json(path) or FALLBACK_POSITIONS  # read-only from the real client
         if path == "/lol-game-data/assets/v1/summoner-spells.json":
             return self.spells
         if path == "/lol-gameflow/v1/gameflow-phase":

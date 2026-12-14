@@ -31,7 +31,7 @@ const IDLE_TEXT = {
   Reconnect: ["🔌", "Reconnect nötig", "Am PC im Client auf „Erneut verbinden“ klicken."],
 };
 
-const POSITIONS = { top: "Top", jungle: "Jungle", middle: "Mid", bottom: "ADC", utility: "Support" };
+const POSITIONS = { top: "Top", jungle: "Jungle", middle: "Mid", bottom: "Bot", utility: "Support" };
 
 const LOBBY_POSITIONS = { ...POSITIONS, fill: "Fill" };
 
@@ -83,6 +83,8 @@ const app = {
   lastChampActive: false,
   rendered: false, // a connected state was shown before (no opening animation when joining midway)
   lastLocked: null,
+  role: "", // role filter of the champion grid, "" = all
+  swapCell: null, // teammate whose swap sheet is open
   chatSeen: new Set(), // ids of chat messages already seen
   swapSeen: new Set(), // incoming swap requests already announced (vibration)
   eogClosed: null, // game id whose result screen was closed
@@ -258,6 +260,7 @@ function render() {
 
   if (window.runesUI) runesUI.update();
   if (window.lobbyUI) lobbyUI.update(f.lobby || {}, flow);
+  updateSwapSheet(f.champ_select);
   tick();
 }
 
@@ -280,23 +283,26 @@ function renderReady(rc) {
 }
 
 // Compact teams in the sticky header of the pick tab
-function stripSlot(p) {
+function stripSlot(p, ally) {
   const pos = POSITIONS[p.position] || "";
   const img = p.champion_id ? `<img src="${champIcon(p.champion_id)}" alt="">` : "";
   const canSwap = Object.values(p.swaps || {}).includes("available");
   const cls = ["ss", p.acting && "acting", p.is_me && "me", p.locked && "locked", p.intent && "intent", canSwap && "can-swap"]
     .filter(Boolean)
     .join(" ");
-  return `<div class="${cls}" title="${escapeHtml(p.name || "")}">${img}<span>${p.is_me ? "Du" : escapeHtml(pos)}</span></div>`;
+  // their ban sits above the player who made it; the place is kept free until then
+  const ban = p.ban_id
+    ? `<span class="ss-ban"><img src="${champIcon(p.ban_id)}" alt="Gebannt: ${escapeHtml((app.champsById.get(p.ban_id) || {}).name || "")}"></span>`
+    : '<span class="ss-ban"></span>';
+  const tag = ally && !p.is_me ? `button type="button" data-cell="${p.cell_id}"` : "div";
+  return `<div class="ss-col">${ban}<${tag} class="${cls}" title="${escapeHtml(p.name || "")}">${img}<span>${p.is_me ? "Du" : escapeHtml(pos)}</span></${tag.split(" ")[0]}></div>`;
 }
 
 function renderTeamStrip(cs) {
-  setHtml($("strip-ally"), cs.my_team.map(stripSlot).join(""));
-  setHtml($("strip-enemy"), cs.their_team.map(stripSlot).join(""));
-  const bans = (ids) => ids.map((id) => `<img src="${champIcon(id)}" alt="">`).join("");
-  setHtml($("strip-bans-ally"), bans(cs.bans.ally));
-  setHtml($("strip-bans-enemy"), bans(cs.bans.enemy));
-  $("strip-enemy-row").classList.toggle("hidden", !cs.their_team.length); // ARAM: no enemy info
+  setHtml($("strip-ally"), cs.my_team.map((p) => stripSlot(p, true)).join(""));
+  setHtml($("strip-enemy"), cs.their_team.map((p) => stripSlot(p, false)).join(""));
+  $("strip-enemy").classList.toggle("hidden", !cs.their_team.length); // ARAM: no enemy info
+  $("team-strip").classList.toggle("no-bans", cs.bench.enabled || cs.bench.picking);
   $("team-strip").classList.toggle("hidden", app.tab !== "pick");
 }
 
@@ -422,6 +428,70 @@ function overviewCard(p, ally, cs) {
 
 // --- swap requests ---------------------------------------------------------------
 
+// What each swap would mean for me
+function swapOffer(kind, other, cs) {
+  const champ = (id) => escapeHtml((app.champsById.get(id) || {}).name || "?");
+  const pos = (code) => escapeHtml(POSITIONS[code] || code || "?");
+  const me = cs.my_team.find((p) => p.is_me) || {};
+  if (kind === "champion") return `Du bekommst ${champ(other.champion_id)} und gibst ${champ(me.champion_id)}.`;
+  if (kind === "position") return `Du spielst ${pos(other.position)} statt ${pos(me.position)}.`;
+  return `Du pickst als ${other.pick_order || "?"}. statt als ${me.pick_order || "?"}.`;
+}
+
+const SWAP_TITLES = { champion: "Champion tauschen", position: "Rolle tauschen", pick_order: "Pick-Reihenfolge tauschen" };
+const SWAP_BLOCKED = {
+  champion: "Geht, wenn beide gelockt haben und den Champion des anderen besitzen.",
+  position: "Gerade nicht möglich.",
+  pick_order: "Geht nur, bevor einer von euch pickt.",
+};
+
+// Tapping a teammate in the strip: all swaps with this player
+function swapSheetHtml(other, cs) {
+  const kinds = cs.bench.enabled || cs.bench.picking ? ["champion"] : Object.keys(SWAP_TITLES);
+  return kinds
+    .map((kind) => {
+      const state = (other.swaps || {})[kind];
+      const req = (cs.swap_requests || []).find((r) => r.kind === kind && r.cell_id === other.cell_id);
+      let attrs = "disabled";
+      let title = SWAP_TITLES[kind];
+      let text = SWAP_BLOCKED[kind];
+      if (state === "available") {
+        attrs = `data-swap-request="${kind}" data-cell="${other.cell_id}"`;
+        text = swapOffer(kind, other, cs);
+      } else if (req) {
+        const sent = req.state === "sent";
+        attrs = `data-swap-action="${sent ? "cancel" : "accept"}" data-kind="${kind}" data-swap="${req.id}"`;
+        title = sent ? "Anfrage zurückziehen" : "Anfrage annehmen";
+        text = swapOffer(kind, other, cs);
+      }
+      return `<button type="button" class="list-item swap-item" ${attrs}><span><b>⇄ ${title}</b><small>${text}</small></span></button>`;
+    })
+    .join("");
+}
+
+function openSwapSheet(cell) {
+  const cs = app.state.features.champ_select;
+  const other = cs.active && cs.my_team.find((p) => p.cell_id === cell);
+  if (!other) return;
+  app.swapCell = cell;
+  const champ = app.champsById.get(other.champion_id);
+  const title = [POSITIONS[other.position], champ && champ.name, other.name].filter(Boolean).join(" · ");
+  lobbyUI.openSheet("swap", title || "Mitspieler", swapSheetHtml(other, cs));
+}
+
+// Keep the open sheet current: a swap can become possible or impossible at any moment
+function updateSwapSheet(cs) {
+  if (!window.lobbyUI || lobbyUI.sheetMode() !== "swap") return;
+  const other = cs && cs.active && cs.my_team.find((p) => p.cell_id === app.swapCell);
+  if (!other) return lobbyUI.closeSheet();
+  const html = swapSheetHtml(other, cs);
+  const body = $("list-sheet-body");
+  if (body.dataset.swap !== html) {
+    body.dataset.swap = html;
+    body.innerHTML = html;
+  }
+}
+
 const SWAP_LABELS = { champion: "⇄ Champion", position: "⇄ Rolle", pick_order: "⇄ Pick" };
 const SWAP_SENT = { champion: "Champion", position: "Rolle", pick_order: "Pick" };
 
@@ -472,8 +542,8 @@ function renderSwapBar(cs) {
         const data = `data-kind="${req.kind}" data-swap="${req.id}"`;
         const buttons =
           req.state === "received"
-            ? `<button type="button" class="chip" data-swap-action="decline" ${data}>Ablehnen</button>
-               <button type="button" class="chip active" data-swap-action="accept" ${data}>Annehmen</button>`
+            ? `<button type="button" class="chip swap-no" data-swap-action="decline" ${data} aria-label="Ablehnen">✕</button>
+               <button type="button" class="chip active" data-swap-action="accept" ${data} aria-label="Annehmen">✓</button>`
             : `<button type="button" class="chip" data-swap-action="cancel" ${data}>Zurückziehen</button>`;
         return `<div class="swap-req ${req.state}"><span class="swap-text">⇄ ${swapText(req, cs)}</span><span class="swap-buttons">${buttons}</span></div>`;
       })
@@ -503,6 +573,7 @@ function startChampSelect() {
   app.chatSeen = new Set();
   app.swapSeen = new Set();
   app.lastLocked = null;
+  setRole("");
   if (window.runesUI) runesUI.closeEditor();
   if (app.tab !== "pick") setTab("pick", false);
   window.scrollTo(0, 0);
@@ -842,6 +913,7 @@ function buildGrid() {
     btn.dataset.variant = champ.variant ? "1" : "0";
     btn.dataset.offered = champ.variant ? "0" : "1";
     btn.dataset.search = (champ.name + " " + champ.alias).toLowerCase();
+    btn.dataset.roles = (champ.positions || []).join(" ");
     btn.innerHTML = `<img loading="lazy" src="${champIcon(champ.id)}" alt=""><span>${escapeHtml(champ.name)}</span>`;
     btn.addEventListener("click", () => onChampionTap(champ.id));
     return btn;
@@ -861,6 +933,7 @@ function buildGrid() {
     }
     const sep2 = document.createElement("div");
     sep2.className = "grid-sep";
+    sep2.id = "grid-sep-rest";
     sep2.textContent = "Alle Champions";
     grid.appendChild(sep2);
   }
@@ -903,15 +976,36 @@ function updateGrid(available, canChoose, isBan, taken = new Map()) {
   applySearch();
 }
 
+function setRole(role) {
+  app.role = role;
+  for (const btn of document.querySelectorAll("#role-filter .role")) {
+    btn.classList.toggle("active", btn.dataset.role === role);
+    btn.setAttribute("aria-pressed", btn.dataset.role === role);
+  }
+  applySearch();
+}
+
 function applySearch() {
   const q = $("search").value.trim().toLowerCase();
+  // without role data from the client the filter would hide everything
+  const hasRoles = app.gameData && app.gameData.champions.some((c) => (c.positions || []).length);
+  $("role-filter").classList.toggle("hidden", !hasRoles);
+  const role = hasRoles ? app.role : "";
   for (const btn of app.gridButtons.values()) {
-    const matches = !q || btn.dataset.search.includes(q);
+    // a typed name is searched in all roles
+    const matches = q ? btn.dataset.search.includes(q) : !role || btn.dataset.roles.split(" ").includes(role);
     // "verfügbar" hides champions I can't play at all; banned/picked ones stay visible, greyed out
     const availOk = !app.onlyAvailable || btn.dataset.available !== "0" || !!btn.dataset.taken;
     btn.classList.toggle("hidden", !(matches && availOk && btn.dataset.offered === "1"));
   }
-  for (const sep of document.querySelectorAll(".grid-sep")) sep.classList.toggle("hidden", !!q);
+  const rest = $("grid-sep-rest");
+  if (rest) rest.textContent = role ? "Weitere Champions" : "Alle Champions";
+  // headings only above champions that are shown
+  for (const sep of document.querySelectorAll("#grid .grid-sep")) {
+    let next = sep.nextElementSibling;
+    while (next && !next.classList.contains("grid-sep") && next.classList.contains("hidden")) next = next.nextElementSibling;
+    sep.classList.toggle("hidden", !!q || !next || next.classList.contains("grid-sep"));
+  }
 }
 
 async function onChampionTap(id) {
@@ -1015,8 +1109,24 @@ function renderTurnAlert(cs, left) {
 $("btn-accept").addEventListener("click", () => send("ready_check", "accept"));
 for (const btn of document.querySelectorAll(".tab")) btn.addEventListener("click", () => setTab(btn.dataset.tab));
 $("turn-alert").addEventListener("click", () => setTab("pick"));
-// a teammate with ⇄ in the strip: the swap buttons are on the teams tab
-$("team-strip").addEventListener("click", () => setTab("teams"));
+$("strip-ally").addEventListener("click", (ev) => {
+  const slot = ev.target.closest("[data-cell]");
+  if (slot) openSwapSheet(Number(slot.dataset.cell));
+});
+$("list-sheet-body").addEventListener("click", async (ev) => {
+  const btn = ev.target.closest(".swap-item");
+  if (!btn || btn.disabled) return;
+  const d = btn.dataset;
+  lobbyUI.closeSheet();
+  const result = d.swapRequest
+    ? await send("champ_select", "swap_request", { kind: d.swapRequest, cell_id: Number(d.cell) })
+    : await send("champ_select", "swap_" + d.swapAction, { kind: d.kind, swap_id: Number(d.swap) });
+  if (result.ok && d.swapRequest) toast("Anfrage gesendet.", "info");
+});
+$("role-filter").addEventListener("click", (ev) => {
+  const btn = ev.target.closest("[data-role]");
+  if (btn) setRole(btn.dataset.role);
+});
 $("overview-ally").addEventListener("click", async (ev) => {
   const btn = ev.target.closest("[data-swap-request]");
   if (!btn) return;

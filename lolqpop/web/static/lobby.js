@@ -8,14 +8,14 @@ window.lobbyUI = (() => {
     TOP: "Top",
     JUNGLE: "Jungle",
     MIDDLE: "Mid",
-    BOTTOM: "ADC",
+    BOTTOM: "Bot",
     UTILITY: "Support",
     FILL: "Fill",
     UNSELECTED: "–",
   };
   const STATUS_NAMES = { chat: "Online", away: "Abwesend", dnd: "Beschäftigt", ingame: "Im Spiel", mobile: "Mobil", offline: "Offline" };
   let lobbyState = {};
-  let sheetMode = null; // "queues" | "custom" | "positions" | "friends" | "member"
+  let sheetMode = null; // "queues" | "custom" | "positions" | "friends" | "member" | "swap" (app.js)
   let positionSlot = 0;
 
   // --- received invitations (start screen and lobby) ---------------------------
@@ -278,5 +278,5 @@ window.lobbyUI = (() => {
     if ((sheetMode === "positions" || sheetMode === "member") && !lobby.active) closeSheet();
   }
 
-  return { update, renderLobbyTools };
+  return { update, renderLobbyTools, openSheet, closeSheet, sheetMode: () => sheetMode };
 })();

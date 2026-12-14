@@ -47,7 +47,7 @@ SWAP_NAMES = {"champion": "Champion-Tausch", "position": "Rollen-Tausch", "pick_
 SWAP_VERBS = ("request", "accept", "decline", "cancel")
 TEAM_BUILDER_BASE = "/lol-lobby-team-builder/champ-select/v1"
 MAX_FAVORITES = 30
-POSITION_NAMES = {"top": "Top", "jungle": "Jungle", "middle": "Mid", "bottom": "ADC", "utility": "Support"}
+POSITION_NAMES = {"top": "Top", "jungle": "Jungle", "middle": "Mid", "bottom": "Bot", "utility": "Support"}
 HEX_COLOR = re.compile(r"#[0-9a-fA-F]{3,8}")
 DEBUG_DUMP_PATH = DATA_DIR / "champselect-debug.json"
 # After a lock-in request, check the session this many times with this delay (seconds)
@@ -299,6 +299,13 @@ def build_view(session: dict[str, Any]) -> dict[str, Any]:
     ally_bans = ally_bans or [c for c in bans.get("myTeamBans") or [] if c]
     enemy_bans = enemy_bans or [c for c in bans.get("theirTeamBans") or [] if c]
 
+    # who banned what; bans without a matching action (some modes) go to the players in order
+    banned_by = {a.get("actorCellId"): a["championId"] for a in actions if a.get("type") == "ban" and a.get("completed") and a.get("championId")}
+    for team, team_bans in ((my_team, ally_bans), (their_team, enemy_bans)):
+        rest = iter([c for c in team_bans if c not in banned_by.values()])
+        for p in team:
+            p["ban_id"] = banned_by.get(p["cell_id"]) or next(rest, 0)
+
     current = my_current_action(session)
     pending_pick = my_pending_pick(session)
     turn_type = in_progress[0].get("type") if in_progress else None
@@ -394,6 +401,8 @@ class ChampSelectFeature(Feature):
             self.ctx.changed()
 
     async def _set_session(self, session: Any) -> None:
+        if self._session is None and isinstance(session, dict):
+            await self.ctx.game_data.ensure_positions(self.ctx.lcu)
         self._session = session if isinstance(session, dict) else None
         self._received_at = time.monotonic()
         if self._session is None:
