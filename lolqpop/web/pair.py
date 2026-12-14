@@ -80,20 +80,21 @@ def pair_page(info: PairingInfo, first_start: bool = False, message: str = "") -
 <title>LoLQPop – Handy verbinden</title>
 <link rel="icon" href="/static/icons/icon.svg" type="image/svg+xml">
 <style>
-body {{ margin: 0; background: #0b0f17; color: #e8ecf3; font: 16px/1.45 system-ui, "Segoe UI", sans-serif; }}
+body {{ margin: 0; background: #010a13; color: #f0e6d2; font: 16px/1.45 system-ui, "Segoe UI", sans-serif; }}
 main {{ max-width: 720px; margin: 0 auto; padding: 32px 20px; }}
-h1 {{ color: #f0c661; margin: 0 0 4px; }}
+h1, h2 {{ font-family: "Palatino Linotype",Palatino,Georgia,serif; }}
+h1 {{ color: #f0d79b; margin: 0 0 4px; }}
 h2 {{ font-size: 18px; margin: 0 0 8px; }}
-section {{ background: #131a26; border: 1px solid #273246; border-radius: 16px; padding: 20px; margin-top: 18px; }}
+section {{ background: #0a1622; border: 1px solid #24384a; border-radius: 2px; padding: 20px; margin-top: 18px; }}
 .qr {{ display: flex; gap: 24px; align-items: center; flex-wrap: wrap; }}
-.qr svg {{ width: 260px; height: 260px; background: #fff; border-radius: 12px; padding: 8px; flex: none; }}
-code {{ background: #0b0f17; padding: 2px 6px; border-radius: 6px; word-break: break-all; }}
-.muted, .hint {{ color: #8a96aa; }}
-button {{ font: inherit; font-weight: 700; border: 0; border-radius: 10px; padding: 12px 18px; cursor: pointer; }}
-button.on {{ background: #c89b3c; color: #1b1305; }}
-button.off {{ background: #273246; color: #e8ecf3; }}
-.state {{ margin-left: 12px; color: #8a96aa; }}
-.msg {{ background: #10261a; border: 1px solid #22c55e; padding: 10px 14px; border-radius: 10px; }}
+.qr svg {{ width: 260px; height: 260px; background: #fff; border-radius: 2px; padding: 8px; flex: none; }}
+code {{ background: #010a13; padding: 2px 6px; border-radius: 2px; word-break: break-all; }}
+.muted, .hint {{ color: #a39d8d; }}
+button {{ font: inherit; font-weight: 700; border: 0; border-radius: 2px; padding: 12px 18px; cursor: pointer; }}
+button.on {{ background: #c8aa6e; color: #1a1408; }}
+button.off {{ background: #24384a; color: #f0e6d2; }}
+.state {{ margin-left: 12px; color: #a39d8d; }}
+.msg {{ background: #06252b; border: 1px solid #0ac8b9; padding: 10px 14px; border-radius: 2px; }}
 ol {{ padding-left: 20px; margin: 0; }}
 </style></head><body><main>
 <h1>LoLQPop <small style="font-size:14px;opacity:.6">v{__version__}</small></h1>

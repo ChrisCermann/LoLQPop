@@ -154,12 +154,12 @@ def create_app(
             "scope": "/",
             "display": "standalone",
             "orientation": "portrait",
-            "background_color": "#0b0f17",
-            "theme_color": "#0b0f17",
+            "background_color": "#010a13",
+            "theme_color": "#010a13",
             "icons": [
                 {"src": "/static/icons/icon-192.png", "sizes": "192x192", "type": "image/png"},
                 {"src": "/static/icons/icon-512.png", "sizes": "512x512", "type": "image/png"},
-                {"src": "/static/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"},
+                {"src": "/static/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"},
             ],
         }
         return Response(json.dumps(data), media_type="application/manifest+json", headers={"Cache-Control": "no-cache"})

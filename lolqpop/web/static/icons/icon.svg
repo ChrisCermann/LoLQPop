@@ -1,5 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="96" fill="#0b0f17"/>
-  <circle cx="256" cy="256" r="170" fill="none" stroke="#c89b3c" stroke-width="36"/>
-  <path d="M206 170 L350 256 L206 342 Z" fill="#f0c661"/>
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="42%" r="62%"><stop offset="0" stop-color="#09425c"/><stop offset="1" stop-color="#010a13"/></radialGradient>
+    <linearGradient id="gold" gradientUnits="userSpaceOnUse" x1="0" y1="82" x2="0" y2="440"><stop offset="0" stop-color="#f0e6d2"/><stop offset="1" stop-color="#9e7630"/></linearGradient>
+    <mask id="gap"><rect width="512" height="512" fill="#fff"/><path d="M236 286L308 296L424 438L376 424L330 440Z" fill="#000" stroke="#000" stroke-width="32" stroke-linejoin="miter"/></mask>
+  </defs>
+  <rect width="512" height="512" rx="96" fill="url(#bg)"/>
+  <circle cx="256" cy="256" r="222" fill="none" stroke="#0ac8b9" stroke-opacity=".55" stroke-width="5"/>
+  <path fill="url(#gold)" fill-rule="evenodd" mask="url(#gap)" d="M98 240a158 158 0 1 0 316 0a158 158 0 1 0 -316 0ZM158 240a98 126 0 1 0 196 0a98 126 0 1 0 -196 0Z"/>
+  <path fill="url(#gold)" d="M236 286L308 296L424 438L376 424L330 440Z"/>
 </svg>

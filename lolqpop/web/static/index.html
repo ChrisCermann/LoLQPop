@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#0b0f17">
+  <meta name="theme-color" content="#010a13">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -14,6 +14,27 @@
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
+  <!-- Short overlays (fx.js); they never take taps -->
+  <div id="splash" class="fx splash hidden" aria-hidden="true">
+    <svg viewBox="0 0 512 512">
+      <defs>
+        <linearGradient id="sp-gold" gradientUnits="userSpaceOnUse" x1="0" y1="82" x2="0" y2="440"><stop offset="0" stop-color="#f0e6d2"/><stop offset="1" stop-color="#9e7630"/></linearGradient>
+        <mask id="sp-draw"><circle class="sp-brush" cx="256" cy="240" r="128" pathLength="100"/><path d="M236 286L308 296L424 438L376 424L330 440Z" fill="#000" stroke="#000" stroke-width="32"/></mask>
+      </defs>
+      <circle class="sp-ring" cx="256" cy="256" r="222" pathLength="100"/>
+      <path fill="url(#sp-gold)" fill-rule="evenodd" mask="url(#sp-draw)" d="M98 240a158 158 0 1 0 316 0a158 158 0 1 0 -316 0ZM158 240a98 126 0 1 0 196 0a98 126 0 1 0 -196 0Z"/>
+      <path class="sp-tail" fill="url(#sp-gold)" d="M236 286L308 296L424 438L376 424L330 440Z"/>
+    </svg>
+  </div>
+  <div id="cs-intro" class="fx cs-intro hidden" aria-hidden="true">
+    <div class="ci-half left"></div><div class="ci-half right"></div>
+    <div class="ci-title">Champion-Auswahl</div>
+  </div>
+  <div id="lock-flash" class="fx lock-flash hidden" aria-hidden="true">
+    <div class="lf-frame"><img id="lock-flash-icon" alt=""></div>
+    <div id="lock-flash-name" class="lf-name"></div>
+  </div>
+
   <header class="topbar">
     <span id="conn-dot" class="dot"></span>
     <span id="phase-label" class="phase-label">Verbinde …</span>
@@ -177,6 +198,7 @@
     <h1 class="ready-title">Match gefunden!</h1>
     <div class="ring-wrap">
       <svg class="ring" viewBox="0 0 120 120" aria-hidden="true">
+        <circle class="ring-ticks" cx="60" cy="60" r="58"></circle>
         <circle class="ring-bg" cx="60" cy="60" r="52"></circle>
         <circle id="ring-fg" class="ring-fg" cx="60" cy="60" r="52"></circle>
       </svg>
@@ -349,6 +371,7 @@
     </div>
   </div>
 
+  <script src="/static/fx.js"></script>
   <script src="/static/app.js"></script>
   <script src="/static/runes.js"></script>
   <script src="/static/lobby.js"></script>

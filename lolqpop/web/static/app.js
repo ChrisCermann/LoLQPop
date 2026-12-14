@@ -20,7 +20,7 @@ const GAMEFLOW_LABELS = {
 };
 
 const IDLE_TEXT = {
-  None: ["🏠", "Bereit", "Erstelle eine Lobby – hier oder im Client. Bei einem Match bekommst du eine Push-Nachricht."],
+  None: ["", "Bereit", "Erstelle eine Lobby – hier oder im Client. Bei einem Match bekommst du eine Push-Nachricht."],
   Lobby: ["👥", "In der Lobby", "Starte die Suche im Client."],
   Matchmaking: ["🔎", "Suche läuft …", "Sobald ein Match gefunden wird, erscheint hier der Annehmen-Button."],
   GameStart: ["⚔️", "Spiel startet", "Viel Erfolg!"],
@@ -81,6 +81,8 @@ const app = {
   pending: new Map(),
   lastReadyActive: false,
   lastChampActive: false,
+  rendered: false, // a connected state was shown before (no opening animation when joining midway)
+  lastLocked: null,
   chatSeen: new Set(), // ids of chat messages already seen
   swapSeen: new Set(), // incoming swap requests already announced (vibration)
   eogClosed: null, // game id whose result screen was closed
@@ -214,7 +216,10 @@ function render() {
     renderReady(f.ready_check);
     show("view-ready");
   } else if (f.champ_select && f.champ_select.active) {
-    if (!app.lastChampActive) startChampSelect();
+    if (!app.lastChampActive) {
+      startChampSelect();
+      if (app.rendered) fx.champSelect();
+    }
     renderChamp(f.champ_select);
     show("view-champ");
     if (app.tab === "runes") window.runesUI && runesUI.mount($("tab-runes"));
@@ -232,7 +237,7 @@ function render() {
     show("view-lobby");
   } else {
     const [icon, title, text] = IDLE_TEXT[flow.phase] || ["🎮", GAMEFLOW_LABELS[flow.phase] || "Verbunden", ""];
-    $("idle-icon").textContent = icon;
+    setHtml($("idle-icon"), icon || '<img class="emblem" src="/static/icons/icon.svg" alt="">');
     $("idle-title").textContent = title;
     $("idle-text").textContent = text;
     show("view-idle");
@@ -240,8 +245,11 @@ function render() {
 
   app.lastChampActive = !!(f.champ_select && f.champ_select.active);
   const readyActive = !!(f.ready_check && f.ready_check.active);
+  if (readyActive || app.lastChampActive) fx.endSplash(); // nothing in front of what is urgent
   if (readyActive && !app.lastReadyActive && navigator.vibrate) navigator.vibrate([300, 150, 300]);
   app.lastReadyActive = readyActive;
+  app.rendered = true;
+  document.querySelector(".topbar").classList.toggle("searching", flow.phase === "Matchmaking");
 
   const autoAccept = !!(f.ready_check && f.ready_check.auto_accept);
   for (const box of document.querySelectorAll(".auto-accept-toggle")) {
@@ -259,6 +267,7 @@ function renderReady(rc) {
   const acceptBtn = $("btn-accept");
   acceptBtn.textContent = accepted ? "✓ Angenommen" : "Annehmen";
   acceptBtn.classList.toggle("done", accepted);
+  $("view-ready").classList.toggle("accepted", accepted);
   acceptBtn.disabled = accepted;
   $("btn-decline").disabled = declined;
   $("ready-status").textContent = accepted
@@ -493,6 +502,7 @@ function startChampSelect() {
   app.pushOpen = false;
   app.chatSeen = new Set();
   app.swapSeen = new Set();
+  app.lastLocked = null;
   if (window.runesUI) runesUI.closeEditor();
   if (app.tab !== "pick") setTab("pick", false);
   window.scrollTo(0, 0);
@@ -554,6 +564,13 @@ function renderChamp(cs) {
   document.querySelector(".cs-head").classList.toggle("ban-phase", banPhase);
   document.querySelector(".cs-head").classList.toggle("my-ban", myBan);
   $("ban-banner").classList.toggle("hidden", !myBan);
+
+  // my champion is in: show it once (null = first look at this champ select)
+  if (me.locked && app.lastLocked === false) {
+    const mine = app.champsById.get(me.champion_id);
+    fx.lockIn(champIcon(me.champion_id), mine ? mine.name : "");
+  }
+  app.lastLocked = me.locked;
 
   renderTeamStrip(cs);
   renderOverview(cs);

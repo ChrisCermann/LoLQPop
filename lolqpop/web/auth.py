@@ -30,11 +30,12 @@ LOGIN_PAGE = """<!DOCTYPE html>
 <title>LoLQPop – Anmelden</title>
 <style>
 body{{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;
-background:#0b0f17;color:#e8ecf3;font:16px system-ui,sans-serif}}
+background:#010a13;color:#f0e6d2;font:16px system-ui,sans-serif}}
 form{{width:min(90vw,360px);display:flex;flex-direction:column;gap:12px}}
-input,button{{font-size:18px;padding:14px;border-radius:12px;border:1px solid #2a3344;background:#151b26;color:inherit}}
-button{{background:#c89b3c;color:#111;font-weight:700;border:0}}
-.err{{color:#ff6b6b}}
+input,button{{font-size:18px;padding:14px;border-radius:2px;border:1px solid #24384a;background:#0a1622;color:inherit}}
+button{{background:#c8aa6e;color:#111;font-weight:700;border:0}}
+h1{{font-family:"Palatino Linotype",Palatino,Georgia,serif;color:#f0d79b;margin:0}}
+.err{{color:#ff8592}}
 </style></head><body>
 <form method="post" action="/login">
 <h1>LoLQPop <small style="font-size:14px;opacity:.6">v{__version__}</small></h1>
