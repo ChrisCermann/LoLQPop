@@ -178,6 +178,19 @@ async function loadGameData(version) {
 
 // --- rendering ------------------------------------------------------------
 
+// Toggle on the start screen; only the installed exe can update itself
+function renderAutoUpdate(u) {
+  $("auto-update-row").classList.toggle("hidden", !u.supported);
+  const box = $("auto-update-toggle");
+  if (!box.dataset.busy) box.checked = !!u.auto_install;
+  let text = u.auto_install ? "Neue Versionen selbst installieren (nie im Spiel)" : "Nur Hinweis am PC, Installation über das Tray-Menü";
+  if (u.available) {
+    text = u.auto_install && u.waiting ? `Version ${u.available} wird nach dem Spiel installiert`
+      : u.auto_install ? `Version ${u.available} wird installiert …` : `Version ${u.available} ist da – im Tray-Menü installieren`;
+  }
+  $("auto-update-text").textContent = text;
+}
+
 function render() {
   const s = app.state;
   const dot = $("conn-dot");
@@ -257,6 +270,7 @@ function render() {
   for (const box of document.querySelectorAll(".auto-accept-toggle")) {
     if (!box.dataset.busy) box.checked = autoAccept;
   }
+  renderAutoUpdate(f.update || {});
 
   if (window.runesUI) runesUI.update();
   if (window.lobbyUI) lobbyUI.update(f.lobby || {}, flow);
@@ -1177,6 +1191,14 @@ for (const box of document.querySelectorAll(".auto-accept-toggle")) {
     render();
   });
 }
+$("auto-update-toggle").addEventListener("change", async () => {
+  const box = $("auto-update-toggle");
+  box.dataset.busy = "1";
+  const result = await send("update", "set_auto_install", { enabled: box.checked });
+  delete box.dataset.busy;
+  if (result.ok) toast(box.checked ? "Automatische Updates sind an." : "Automatische Updates sind aus.", "info");
+  render();
+});
 $("btn-search-cancel").addEventListener("click", () => send("lobby", "cancel_search"));
 $("btn-lobby-runes").addEventListener("click", () => {
   app.runesOpen = true;

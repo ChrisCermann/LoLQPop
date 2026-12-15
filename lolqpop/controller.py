@@ -80,6 +80,11 @@ class Controller:
         future = asyncio.run_coroutine_threadsafe(self.run_action(feature, action, payload), self._loop)
         return future.result(timeout=10)
 
+    def call_threadsafe(self, func: Callable[[], None]) -> None:
+        """Run func on the server's event loop (from the tray thread); dropped before the server runs."""
+        if self._loop is not None:
+            self._loop.call_soon_threadsafe(func)
+
     async def run(self) -> None:
         self._loop = asyncio.get_running_loop()
         if isinstance(self.lcu, LcuConnection):

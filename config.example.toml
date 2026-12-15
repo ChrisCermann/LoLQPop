@@ -46,8 +46,11 @@ notify_invite = true
 notify_result = true
 
 [update]
-# Look for new versions on GitHub (only the .exe). You are asked before installing.
+# Look for new versions on GitHub (only the .exe).
 check = true
+# Install new versions automatically (never during a match; LoLQPop restarts by itself).
+# false = only a notification, you install via the tray menu.
+auto_install = true
 
 [lcu]
 # Path to the League client's lockfile. If it is not found there,

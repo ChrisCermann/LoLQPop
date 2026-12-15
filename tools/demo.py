@@ -896,6 +896,9 @@ async def main() -> None:
     for cls in FEATURES:
         controller.add_feature(cls)
     controller.features["push"].https_url = https_url
+    # show the automatic update switch like the installed exe does (the demo never installs)
+    controller.features["update"].supported = True
+    controller.features["update"].available = "9.9.9"
     await controller.on_status(ConnectionStatus.CONNECTED)
 
     url = f"http://127.0.0.1:{config.server.port}/?token={config.server.token}"

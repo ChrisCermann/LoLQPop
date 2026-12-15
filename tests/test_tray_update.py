@@ -42,13 +42,17 @@ def app(monkeypatch):
     monkeypatch.setattr(tray_module.pystray, "Icon", FakeIcon)
     controller, lcu, _ = make_controller()
 
-    def build(updater, phase="Lobby"):
+    controller.call_threadsafe = lambda func: func()  # no server loop in tests
+
+    def build(updater, phase="Lobby", auto=False):
         controller.features["gameflow"].phase = phase
+        controller.config.update.auto_install = auto
         tray = tray_module.TrayApp(controller, server=None, instance=None, autostart=None, pair_url="x", updater=updater)
         tray.icon.notify = lambda text, title="": notes.append(text)
         tray.icon.update_menu = lambda: None
         tray.restarted = False
         tray.restart = lambda *a: setattr(tray, "restarted", True)
+        tray._start_install = lambda auto: tray._install(auto)  # synchronous instead of a thread
         return tray
 
     return build, boxes, notes
@@ -104,3 +108,91 @@ def test_running_from_source_has_no_updates(app):
     tray = build(None)
     tray._check(user=True)
     assert "git pull" in boxes[0]
+
+
+# --- automatic updates ---------------------------------------------------------
+
+
+class FailingUpdater(FakeUpdater):
+    def download(self, release):
+        raise UpdateError("Download fehlgeschlagen: offline")
+
+
+def test_auto_install_right_away_when_idle(app):
+    build, boxes, notes = app
+    updater = FakeUpdater()
+    tray = build(updater, phase="Lobby", auto=True)
+    tray._check(user=False)
+    assert updater.installed == ["new.exe"] and tray.restarted and boxes == []
+    assert "automatisch" in notes[0]
+
+
+def test_auto_install_waits_for_the_match_then_installs(app):
+    build, boxes, notes = app
+    updater = FakeUpdater()
+    tray = build(updater, phase="InProgress", auto=True)
+    tray._check(user=False)
+    update = tray.controller.features["update"]
+    assert updater.installed == [] and not tray.restarted and boxes == []
+    assert update.state()["available"] == "9.9.9" and update.state()["waiting"] is True
+    assert "nach dem Spiel" in notes[0]
+    tray.controller.features["gameflow"].phase = "EndOfGame"
+    tray._on_change()  # any state change after the game
+    assert updater.installed == ["new.exe"] and tray.restarted
+
+
+def test_auto_install_waits_while_searching(app):
+    build, _, _ = app
+    updater = FakeUpdater()
+    tray = build(updater, phase="Matchmaking", auto=True)
+    tray._check(user=False)
+    assert updater.installed == []
+
+
+def test_manual_install_still_allowed_while_searching(app):
+    build, _, _ = app
+    updater = FakeUpdater()
+    tray = build(updater, phase="Matchmaking", auto=False)
+    tray._check(user=False)
+    assert updater.installed == []  # nothing automatic
+    tray._install()
+    assert updater.installed == ["new.exe"]
+
+
+def test_auto_install_off_only_notifies(app):
+    build, boxes, notes = app
+    updater = FakeUpdater()
+    tray = build(updater, auto=False)
+    tray._check(user=False)
+    tray._on_change()
+    assert updater.installed == [] and "Tray" in notes[0]
+    assert tray.controller.features["update"].state()["waiting"] is False
+
+
+def test_switching_auto_on_later_installs(app):
+    build, _, _ = app
+    updater = FakeUpdater()
+    tray = build(updater, auto=False)
+    tray._check(user=False)
+    tray.controller.config.update.auto_install = True  # e.g. switched on from the phone
+    tray._on_change()
+    assert updater.installed == ["new.exe"]
+
+
+def test_failed_auto_install_is_not_retried_endlessly(app):
+    build, boxes, notes = app
+    updater = FailingUpdater()
+    tray = build(updater, auto=True)
+    tray._check(user=False)
+    tray._on_change()
+    tray._on_change()
+    assert boxes == [] and not tray.restarted
+    assert sum("fehlgeschlagen" in n for n in notes) == 1
+
+
+def test_version_note_once_after_a_change(tmp_path):
+    path = tmp_path / "last-version.txt"
+    assert tray_module.version_note(path, "1.9.0") == ""  # first start ever
+    assert tray_module.version_note(path, "1.9.0") == ""
+    assert tray_module.version_note(path, "1.10.0") == "Aktualisiert auf Version 1.10.0."
+    assert tray_module.version_note(path, "1.10.0") == ""

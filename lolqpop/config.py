@@ -94,6 +94,8 @@ class EndOfGameConfig:
 @dataclass
 class UpdateConfig:
     check: bool = True
+    # install new versions by itself (never during a match)
+    auto_install: bool = True
 
 
 @dataclass

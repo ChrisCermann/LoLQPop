@@ -31,7 +31,7 @@ Jeder nutzt LoLQPop auf seinem **eigenen PC** mit seinem eigenen League-Client u
 
 **Von Version 1.5 oder älter umsteigen:** Früher lagen diese Dateien neben der `LoLQPop.exe`. Beim ersten Start kopiert LoLQPop sie einmal in den Datenordner. Es sucht neben der exe, beim alten Autostart-Eintrag und im Downloads-Ordner. Token, Handy-Anmeldung, Zertifikat und Push bleiben dadurch gültig, und zeigte „Mit Windows starten“ auf die alte exe, wird der Eintrag umgestellt. Die alten Dateien bleiben liegen und können danach gelöscht werden, ebenso die alte `LoLQPop.exe`. Die einzelne `LoLQPop.exe` ohne Setup funktioniert weiter, sie nutzt denselben Datenordner.
 
-**Updates:** Ab Version 1.3.0 sucht LoLQPop selbst nach neuen Versionen (beim Start und alle 6 Stunden). Gibt es eine, erscheint eine Windows-Benachrichtigung; installiert wird erst nach Rechtsklick aufs Tray-Symbol → **„Update auf Version … installieren“**. Die neue `.exe` wird gegen ihre Prüfsumme (`LoLQPop.exe.sha256` im Release) geprüft, ersetzt die alte im Installationsordner und startet neu – nie während eines Matches. `config.toml` und die Anmeldung auf dem Handy bleiben erhalten, die Handy-App lädt sich von selbst neu. Wer noch eine ältere Version hat, lädt die `.exe` einmal von Hand herunter und ersetzt die alte. Über **„Nach Updates suchen“** im Tray-Menü lässt sich jederzeit prüfen.
+**Updates:** Ab Version 1.3.0 sucht LoLQPop selbst nach neuen Versionen (beim Start und alle 6 Stunden). Seit 1.10.0 installiert LoLQPop neue Versionen **automatisch** – aber nie während Suche, Ready-Check, Champion-Auswahl oder Spiel, sondern erst danach; anschließend meldet eine Windows-Benachrichtigung „Aktualisiert auf Version …“. Abschalten lässt sich das im Tray-Menü (**„Updates automatisch installieren“**) oder in der Handy-App auf dem Startbildschirm. Ist es aus, erscheint nur eine Benachrichtigung, und installiert wird nach Rechtsklick aufs Tray-Symbol → **„Update auf Version … installieren“**. Die neue `.exe` wird gegen ihre Prüfsumme (`LoLQPop.exe.sha256` im Release) geprüft, ersetzt die alte im Installationsordner und startet neu – nie während eines Matches. `config.toml` und die Anmeldung auf dem Handy bleiben erhalten, die Handy-App lädt sich von selbst neu. Wer noch eine ältere Version hat, lädt die `.exe` einmal von Hand herunter und ersetzt die alte. Über **„Nach Updates suchen“** im Tray-Menü lässt sich jederzeit prüfen.
 
 ## Installation mit Python (Alternative)
 
@@ -157,7 +157,8 @@ Hinweise:
 | `[lobby]` | `notify_join` | `true` = Push-Nachricht, wenn jemand deiner Lobby beitritt |
 | | `notify_invite` | `true` = Push-Nachricht, wenn dich jemand in eine Lobby einlädt |
 | `[end_of_game]` | `notify_result` | `true` = Push-Nachricht mit dem Ergebnis nach dem Spiel |
-| `[update]` | `check` | `true` = nach neuen Versionen suchen (nur `.exe`, installiert wird erst nach Rückfrage) |
+| `[update]` | `check` | `true` = nach neuen Versionen suchen (nur `.exe`) |
+| `[update]` | `auto_install` | `true` = neue Versionen automatisch installieren (nie während eines Matches), `false` = nur Hinweis |
 | `[lcu]` | `lockfile` | Pfad zur `lockfile` des Clients. Wird sie nicht gefunden, liest LoLQPop die Zugangsdaten aus dem laufenden `LeagueClientUx.exe`. |
 
 Die Datei liegt im Datenordner `%APPDATA%\LoLQPop` (Tray-Menü → „Einstellungen öffnen“), bei der Python-Variante im Projektordner. Nach Änderungen im Tray-Menü **„Neu starten“** wählen.
