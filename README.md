@@ -198,6 +198,7 @@ Die Datei liegt im Datenordner `%APPDATA%\LoLQPop` (Tray-Menü → „Einstellun
   - **Editor:** Haupt- und Nebenpfad, Schlüsselrune, Runen pro Reihe (im Nebenpfad zwei aus verschiedenen Reihen) und die drei Werte. Ungültige Kombinationen werden vor dem Speichern erkannt. Solange der Editor offen ist, ist die Lock-in-Leiste ausgeblendet, damit „Speichern“ nicht mit „Lock-in“ verwechselt wird.
 - **Nach dem Spiel:** Sieg oder Niederlage, dein Champion mit KDA, CS, Schaden und Gold, beide Teams mit KDA und der Chat nach dem Spiel. **„Erneut spielen“** bringt dich mit derselben Gruppe zurück in die Lobby, „Schließen“ zum Startbildschirm. Das Ergebnis kommt auch als Push-Nachricht (abschaltbar mit `[end_of_game] notify_result`). Das erste Ergebnis wird zur Kontrolle in `endofgame-last.json` im Datenordner gespeichert (bleibt auf deinem PC).
 - Fehler (z. B. „Du bist gerade nicht an der Reihe“, Client nicht gestartet, Verbindung zum PC weg) erscheinen als rote Meldung. Die Verbindung wird automatisch wiederhergestellt, auch nach einem Neustart des League-Clients.
+- **🐞 Problem melden** (Startbildschirm, Lobby, Warte-Bildschirm; am PC im Tray-Menü): Beschreib kurz, was passiert ist. LoLQPop erstellt eine Textdatei mit Version, Einstellungen und den letzten 400 Log-Zeilen – **ohne** Token, ntfy-Topic, Passwörter, Push-Adressen, Spielernamen, Windows-Benutzernamen und vollständige IP-Adressen. **„Teilen“** schickt sie z. B. per WhatsApp, Discord oder Mail, **„Als GitHub-Issue öffnen“** füllt ein Issue vor (die Datei dort anhängen). LoLQPop sendet nichts selbst. Eine Kopie (die letzten 10) liegt im Datenordner unter `reports`.
 
 ## Zugriff von unterwegs (optional)
 
@@ -262,6 +263,7 @@ lolqpop/
   runtime.py         Logdatei, Einzelinstanz, Server-Thread
   autostart.py       Eintrag „Mit Windows starten“
   updater.py         Updates aus den GitHub-Releases
+  report.py          Problembericht (Log ohne Geheimnisse, GitHub-Issue-Link)
   config.py          config.toml laden und prüfen
   controller.py      verbindet LCU, Events und Features
   game_data.py       Champion- und Zauberdaten

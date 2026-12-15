@@ -54,6 +54,7 @@
     <div class="spinner"></div>
     <h2 id="waiting-title">Warte auf den League-Client …</h2>
     <p class="muted">Starte League of Legends am PC. Die Verbindung kommt dann automatisch.</p>
+    <button class="btn btn-secondary idle-btn open-report" type="button">🐞 Problem melden</button>
   </section>
 
   <!-- Connected, nothing to do -->
@@ -66,6 +67,7 @@
     <button id="btn-open-runes" class="btn btn-secondary idle-btn" type="button">Runen bearbeiten</button>
     <button id="btn-open-favs" class="btn btn-secondary idle-btn open-favs" type="button">★ Favoriten</button>
     <button class="btn btn-secondary idle-btn open-push" type="button">🔔 Benachrichtigungen</button>
+    <button class="btn btn-secondary idle-btn open-report" type="button">🐞 Problem melden</button>
     <label class="toggle-row">
       <span class="toggle-text"><b>Auto-Accept</b><span class="muted small">Matches automatisch annehmen</span></span>
       <input type="checkbox" class="auto-accept-toggle">
@@ -130,6 +132,7 @@
     <button id="btn-lobby-runes" class="btn btn-secondary lobby-btn" type="button">Runen bearbeiten</button>
     <button class="btn btn-secondary lobby-btn open-favs" type="button">★ Favoriten</button>
     <button class="btn btn-secondary lobby-btn open-push" type="button">🔔 Benachrichtigungen</button>
+    <button class="btn btn-secondary lobby-btn open-report" type="button">🐞 Problem melden</button>
     <button id="btn-leave-lobby" class="btn btn-leave-lobby lobby-btn" type="button">Lobby verlassen</button>
   </section>
 
@@ -173,6 +176,24 @@
       <button id="btn-push-off" class="btn btn-leave-lobby push-btn hidden" type="button">Auf diesem Handy ausschalten</button>
     </div>
     <p id="push-devices" class="muted small"></p>
+  </section>
+
+  <!-- Problem report: description + log without secrets, shared from the phone or as GitHub issue -->
+  <section id="view-report" class="view hidden">
+    <div class="view-head">
+      <button id="btn-report-back" class="back-btn" type="button">‹ Zurück</button>
+      <h2>Problem melden</h2>
+    </div>
+    <p class="muted small">Beschreib kurz, was passiert ist und was du erwartet hättest. LoLQPop hängt Version, Einstellungen und das Log an – ohne Token, Passwörter, Spielernamen und vollständige IP-Adressen. Gesendet wird nichts automatisch.</p>
+    <textarea id="report-text" class="report-text" rows="5" maxlength="2000" placeholder="z. B. In der Champion-Auswahl ließ sich Ahri nicht bannen, der Knopf blieb grau."></textarea>
+    <button id="btn-report-create" class="btn btn-accept push-btn" type="button">Bericht erstellen</button>
+    <div id="report-done" class="push-card hidden">
+      <p>✓ Bericht erstellt: <b id="report-name"></b></p>
+      <button id="btn-report-share" class="btn btn-accept push-btn" type="button">Teilen</button>
+      <button id="btn-report-issue" class="btn btn-secondary push-btn" type="button">Als GitHub-Issue öffnen</button>
+      <p class="muted small">Teilen schickt die Datei z. B. per WhatsApp, Discord oder Mail. Für ein GitHub-Issue (Konto nötig) die Datei vorher teilen/sichern und dort anhängen. Eine Kopie liegt am PC im Datenordner unter <code>reports</code>.</p>
+      <details class="report-preview"><summary>Inhalt ansehen</summary><pre id="report-preview"></pre></details>
+    </div>
   </section>
 
   <!-- Favorite champions: shown first in champ select -->
@@ -390,5 +411,6 @@
   <script src="/static/lobby.js"></script>
   <script src="/static/favorites.js"></script>
   <script src="/static/push.js"></script>
+  <script src="/static/report.js"></script>
 </body>
 </html>

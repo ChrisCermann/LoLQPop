@@ -34,6 +34,7 @@ class FeatureContext:
     game_data: GameData
     changed: Callable[[], None]  # call after state() would return something new
     get_feature: Callable[[str], Feature | None]
+    snapshot: Callable[[], dict[str, Any]]  # everything the web app sees (for problem reports)
 
 
 class Feature:

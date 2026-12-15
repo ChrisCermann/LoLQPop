@@ -205,6 +205,10 @@ function render() {
 
   // push setup works without the League client; a match or champ select still comes first
   const busyGame = (s.features.ready_check || {}).active || (s.features.champ_select || {}).active;
+  if (app.reportOpen && !busyGame) {
+    show("view-report");
+    return;
+  }
   if (app.pushOpen && !busyGame) {
     show("view-push");
     window.pushUI && pushUI.renderPush();
@@ -584,6 +588,7 @@ function startChampSelect() {
   app.runesOpen = false;
   app.favsOpen = false;
   app.pushOpen = false;
+  app.reportOpen = false;
   app.chatSeen = new Set();
   app.swapSeen = new Set();
   app.lastLocked = null;

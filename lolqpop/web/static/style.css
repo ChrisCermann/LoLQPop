@@ -606,6 +606,22 @@ input[type="text"], input[type="search"] {
 }
 input[type="text"]:focus, input[type="search"]:focus { outline: none; border-color: var(--gold); }
 input::placeholder { color: var(--muted); opacity: .8; }
+
+/* Problem report */
+.report-text {
+  display: block; width: 100%; box-sizing: border-box; resize: vertical; min-height: 110px;
+  font: inherit; font-size: 16px; padding: 11px 12px; border-radius: 2px;
+  background: #020f1b; color: var(--text); border: 1px solid var(--line);
+  user-select: text; -webkit-user-select: text; -webkit-appearance: none; appearance: none;
+}
+.report-text:focus { outline: none; border-color: var(--gold); }
+.report-text::placeholder { color: var(--muted); opacity: .8; }
+.report-preview summary { cursor: pointer; color: var(--gold); margin-top: 6px; }
+.report-preview pre {
+  max-height: 260px; overflow: auto; white-space: pre-wrap; word-break: break-word;
+  font-size: 11px; background: #020f1b; padding: 8px; border: 1px solid var(--line);
+  user-select: text; -webkit-user-select: text;
+}
 .chat-form input, .search-row input { flex: 1; }
 
 /* Cut corners: the button itself is the edge, ::before is the surface inside it */

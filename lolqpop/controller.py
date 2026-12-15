@@ -41,6 +41,7 @@ class Controller:
             game_data=self.game_data,
             changed=self.notify_changed,
             get_feature=self.features.get,
+            snapshot=self.snapshot,
         )
 
     def add_feature(self, feature_cls: type[Feature]) -> Feature:

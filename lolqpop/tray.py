@@ -156,6 +156,7 @@ class TrayApp:
             item("Einstellungen öffnen (config.toml)", self.open_config),
             item("Logdatei öffnen", self.open_log),
             item("Datenordner öffnen", self.open_data_dir),
+            item("Problem melden …", self.report_problem),
             item("Nach Updates suchen", self.check_updates_now),
             item(
                 "Updates automatisch installieren",
@@ -222,6 +223,27 @@ class TrayApp:
 
     def open_data_dir(self, *_args) -> None:
         os.startfile(DATA_DIR)  # config.toml, log, certificates (https), debug files
+
+    def report_problem(self, *_args) -> None:
+        threading.Thread(target=self._report_problem, daemon=True).start()
+
+    def _report_problem(self) -> None:
+        """Report file from the PC (the phone has its own page): show it in Explorer, open the GitHub form."""
+        result = self.controller.run_action_threadsafe(
+            "report", "create", {"text": "", "from_pc": True}
+        )
+        data = result.get("data") or {}
+        if not result.get("ok") or not data.get("path"):
+            message_box(result.get("error") or "Der Bericht konnte nicht erstellt werden.", error=True)
+            return
+        subprocess.Popen(["explorer", "/select,", data["path"]])
+        message_box(
+            f"Bericht gespeichert:\n{data['path']}\n\n"
+            "Er enthält Version, Einstellungen und das Log ohne Token, Passwörter, Spielernamen und volle IP-Adressen.\n\n"
+            "Schick die Datei an den Entwickler (z. B. Discord, WhatsApp) oder häng sie an ein GitHub-Issue – "
+            "das Formular öffnet sich jetzt im Browser."
+        )
+        webbrowser.open(data["issue_url"])
 
     # --- updates ---------------------------------------------------------------
 

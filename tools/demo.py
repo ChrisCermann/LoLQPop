@@ -899,6 +899,7 @@ async def main() -> None:
     # show the automatic update switch like the installed exe does (the demo never installs)
     controller.features["update"].supported = True
     controller.features["update"].available = "9.9.9"
+    controller.features["report"].folder = None  # reports only on the phone, nothing written in the project
     await controller.on_status(ConnectionStatus.CONNECTED)
 
     url = f"http://127.0.0.1:{config.server.port}/?token={config.server.token}"

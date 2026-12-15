@@ -18,3 +18,6 @@ endofgame-last.json
 # Own CA, server certificate, VAPID key and push subscriptions (private keys!)
 https/
 tools/.demo-https/
+
+# problem reports (running from source)
+reports/

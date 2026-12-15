@@ -115,7 +115,7 @@ window.pushUI = (() => {
   for (const btn of document.querySelectorAll(".open-push")) {
     btn.addEventListener("click", () => {
       app.pushOpen = true;
-      app.favsOpen = app.runesOpen = false;
+      app.favsOpen = app.runesOpen = app.reportOpen = false;
       window.scrollTo(0, 0);
       render();
       checkSubscription();

@@ -82,7 +82,7 @@ window.favoritesUI = (() => {
   for (const btn of document.querySelectorAll(".open-favs")) {
     btn.addEventListener("click", () => {
       app.favsOpen = true;
-      app.runesOpen = false;
+      app.runesOpen = app.reportOpen = false;
       window.scrollTo(0, 0);
       render();
     });
